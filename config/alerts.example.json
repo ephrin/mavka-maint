@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "cooldownSeconds": 30,
+  "notifications": {
+    "enabled": true,
+    "minimumLevel": "info",
+    "sound": true
+  },
+  "rules": [
+    {
+      "id": "cli-authorization",
+      "name": "CLI authorization",
+      "pattern": "cli|authorization",
+      "mode": "regex",
+      "level": "info",
+      "enabled": true,
+      "caseSensitive": false
+    },
+    {
+      "id": "denied-error",
+      "name": "Denied or error",
+      "pattern": "denied|error",
+      "mode": "regex",
+      "level": "warning",
+      "enabled": true,
+      "caseSensitive": false
+    },
+    {
+      "id": "export-mentioned",
+      "name": "Export mentioned",
+      "pattern": "export",
+      "mode": "contains",
+      "level": "critical",
+      "enabled": true,
+      "caseSensitive": false
+    }
+  ]
+}

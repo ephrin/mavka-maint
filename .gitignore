@@ -1,0 +1,20 @@
+/.runtime/
+/bin/
+/reports/*
+!/reports/.gitkeep
+*.gguf
+.DS_Store
+*.test
+__pycache__/
+*.pyc
+
+# Local configuration, credentials, editor backups, and test artifacts
+.env
+.env.*
+*.log
+*.jsonl
+*.swp
+*.swo
+*~
+*.dSYM/
+/coverage.out

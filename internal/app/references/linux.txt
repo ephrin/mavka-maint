@@ -1,0 +1,9 @@
+Mavka local reference: Linux (fixture knowledge only; live Linux unverified)
+Detect the target OS and service manager before selecting a procedure. systemctl
+is for systemd Linux hosts, not macOS. For a supplied systemd unit, inspect its
+ExecStart, service user, working directory and exit status, then its supplied log.
+Linux routes may be inspected with ip route and listeners with ss when installed;
+these are not macOS command names. Do not assume GNU options work on BSD tools.
+An unavailable upstream server cannot be repaired by changing local DNS without
+evidence. A missing package requires a compatible cached installer when offline.
+Source: project-authored fixture guidance, 2026-11-30. No live Linux validation.

@@ -1,0 +1,39 @@
+{
+  "observed_date": "2026-12-01",
+  "command": "mavka-maint",
+  "version": "0.4.1",
+  "platform_tested": "macOS 27.2.1 arm64, Apple M4 Pro, 24 GiB unified memory",
+  "go": "go1.27.4 darwin/arm64 (standard library only; minimum Go 1.24)",
+  "llama_cpp": {
+    "version": "1.0.0 build 12359",
+    "commit": "b1b770d90",
+    "license": "MIT",
+    "source": "https://github.com/ggml-org/llama.cpp",
+    "installation": "reused Homebrew installation"
+  },
+  "qwen_code": {
+    "version": "0.29.0",
+    "license": "Apache-2.0 (verified in installed LICENSE)",
+    "dependency_lock": "config/qwen/package-lock.json",
+    "source": "https://github.com/QwenLM/qwen-code",
+    "note": "0.29.1 was advertised by the public registry API but unavailable through npm. 0.29.0 installed normally; no protection was bypassed. All built-in tool names are denied; exactly inspect and propose_repair are exposed in v0.3. Service planning additionally requires a user-selected label. A separate terminal executor obtains approval; the model process has filesystem and model-port-only network restrictions. Re-audit before upgrading."
+  },
+  "node": "v24.4.0 (reused; Qwen warns of temporary memory overhead in shell-safety checks; shell tool disabled)",
+  "model": {
+    "repository": "unsloth/Qwen3.5-9B-GGUF",
+    "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+    "file": "Qwen3.5-9B-Q4_K_M.gguf",
+    "bytes": 5680522464,
+    "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+    "license": "Apache-2.0",
+    "source": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/tree/3885219b6810b007914f3a7950a8d1b469d598a5",
+    "installation": "reused existing local file; checksum matches this revision, original download revision unknown"
+  },
+  "reference_sources": [
+    "Project-authored embedded macOS and Linux diagnostic notes; retrieved/authored 2026-11-30",
+    "Installed macOS man pages (available via man; not copied wholesale)",
+    "https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings/",
+    "https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth/"
+  ],
+  "release_date": "2026-12-08"
+}
