@@ -35,10 +35,11 @@ type alertRule struct {
 }
 
 type alertConfig struct {
-	Scope    string      `json:"scope"`
-	Rules    []alertRule `json:"rules"`
-	Cooldown int         `json:"cooldown"`
-	Sample   string      `json:"sample"`
+	Scope                string      `json:"scope"`
+	Rules                []alertRule `json:"rules"`
+	Cooldown             int         `json:"cooldown"`
+	Sample               string      `json:"sample"`
+	IncludeBrowserHelper bool        `json:"includeBrowserHelper"`
 }
 
 type compiledAlertRule struct {
@@ -105,13 +106,14 @@ func (r compiledAlertRule) matches(line []byte) bool {
 }
 
 type alertEvent struct {
-	Kind    string `json:"kind"`
-	Time    string `json:"time"`
-	RuleID  string `json:"ruleID,omitempty"`
-	Level   string `json:"level,omitempty"`
-	Count   int    `json:"count,omitempty"`
-	Files   int    `json:"files,omitempty"`
-	Message string `json:"message,omitempty"`
+	Kind     string       `json:"kind"`
+	Time     string       `json:"time"`
+	RuleID   string       `json:"ruleID,omitempty"`
+	Level    string       `json:"level,omitempty"`
+	Count    int          `json:"count,omitempty"`
+	Files    int          `json:"files,omitempty"`
+	Message  string       `json:"message,omitempty"`
+	Evidence *logEvidence `json:"evidence,omitempty"`
 }
 
 // One bounded JSON line configures the child. Keeping stdin open ties the child
@@ -163,7 +165,28 @@ func alertBackend(ctx context.Context, test bool, input io.Reader, output io.Wri
 	defer cancel()
 	go func() { _, _ = io.Copy(io.Discard, io.LimitReader(r, 1)); cancel() }()
 	tailer := alertTailer{scope: config.Scope, cursors: map[alertIdentity]*alertCursor{}}
-	_, files, _, err := tailer.scan(rules, true)
+	tailers := []*alertTailer{&tailer}
+	if config.IncludeBrowserHelper {
+		tailer.budget = alertReadBudget / 2
+		tailers = append(tailers, &alertTailer{scope: filepath.Join(config.Scope, "BrowserHelper"), cursors: map[alertIdentity]*alertCursor{}, budget: alertReadBudget / 2, prefix: "BrowserHelper/"})
+	}
+	scan := func(baseline bool) (map[string]int, int, int, error) {
+		counts := map[string]int{}
+		files, skipped := 0, 0
+		for _, t := range tailers {
+			c, f, s, e := t.scan(rules, baseline)
+			if e != nil {
+				return nil, 0, 0, e
+			}
+			files += f
+			skipped += s
+			for id, n := range c {
+				counts[id] += n
+			}
+		}
+		return counts, files, skipped, nil
+	}
+	_, files, _, err := scan(true)
 	if err != nil {
 		return errors.New("cannot read the selected log folder; check folder selection and macOS access permissions")
 	}
@@ -173,6 +196,7 @@ func alertBackend(ctx context.Context, test bool, input io.Reader, output io.Wri
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	pending := map[string]int{}
+	evidence := map[string]logEvidence{}
 	last := map[string]time.Time{}
 	lastHeartbeat := time.Now()
 	for {
@@ -180,7 +204,7 @@ func alertBackend(ctx context.Context, test bool, input io.Reader, output io.Wri
 		case <-ctx.Done():
 			return emit(alertEvent{Kind: "complete"})
 		case now := <-ticker.C:
-			counts, files, skipped, scanErr := tailer.scan(rules, false)
+			counts, files, skipped, scanErr := scan(false)
 			if scanErr != nil {
 				return errors.New("monitoring stopped: log-folder access was lost or the inspection limit was exceeded")
 			}
@@ -189,12 +213,18 @@ func alertBackend(ctx context.Context, test bool, input io.Reader, output io.Wri
 					return err
 				}
 			}
+			for _, t := range tailers {
+				for id, e := range t.evidence {
+					evidence[id] = e
+				}
+			}
 			for id, count := range counts {
 				pending[id] += count
 			}
 			for _, rule := range rules {
 				if pending[rule.ID] > 0 && now.Sub(last[rule.ID]) >= time.Duration(config.Cooldown)*time.Second {
-					if err = emit(alertEvent{Kind: "match", RuleID: rule.ID, Level: rule.Level, Count: pending[rule.ID]}); err != nil {
+					sample := evidence[rule.ID]
+					if err = emit(alertEvent{Kind: "match", RuleID: rule.ID, Level: rule.Level, Count: pending[rule.ID], Evidence: &sample}); err != nil {
 						return err
 					}
 					pending[rule.ID] = 0
@@ -237,8 +267,11 @@ type alertCursor struct {
 	discard bool
 }
 type alertTailer struct {
-	scope   string
-	cursors map[alertIdentity]*alertCursor
+	scope    string
+	cursors  map[alertIdentity]*alertCursor
+	evidence map[string]logEvidence
+	budget   int
+	prefix   string
 }
 
 func alertLogName(name string) bool {
@@ -254,10 +287,11 @@ func alertLogName(name string) bool {
 	return !strings.Contains(strings.ReplaceAll(n, "1password", ""), "password")
 }
 
-// All bytes stay inside this deterministic matcher. Only IDs and counts leave
-// it. Startup establishes EOF cursors; old lines are not replayed.
+// Raw bytes stay inside this deterministic matcher. Only counts and allowlisted
+// evidence metadata leave it. Startup establishes EOF cursors; old lines are not replayed.
 func (t *alertTailer) scan(rules []compiledAlertRule, baseline bool) (map[string]int, int, int, error) {
 	counts := map[string]int{}
+	t.evidence = map[string]logEvidence{}
 	root, err := openLogDirectory(t.scope)
 	if err != nil {
 		return nil, 0, 0, err
@@ -277,8 +311,12 @@ func (t *alertTailer) scan(rules []compiledAlertRule, baseline bool) (map[string
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	seen := map[alertIdentity]*alertCursor{}
-	budget, files, skipped := alertReadBudget, 0, 0
-	perFileBudget := alertReadBudget / max(1, len(entries))
+	budget := t.budget
+	if budget == 0 {
+		budget = alertReadBudget
+	}
+	files, skipped := 0, 0
+	perFileBudget := budget / max(1, len(entries))
 	for _, entry := range entries {
 		name := entry.Name()
 		if !alertLogName(name) {
@@ -349,7 +387,7 @@ func (t *alertTailer) scan(rules []compiledAlertRule, baseline bool) (map[string
 				}
 				cursor.offset += int64(n)
 				budget -= n
-				skipped += cursor.consume(data[:n], rules, counts)
+				skipped += cursor.consume(data[:n], rules, counts, func(id string, line []byte) { t.evidence[id] = extractLogEvidence(t.prefix+name, line) })
 			}
 		}
 		f.Close()
@@ -358,7 +396,7 @@ func (t *alertTailer) scan(rules []compiledAlertRule, baseline bool) (map[string
 	return counts, files, skipped, nil
 }
 
-func (c *alertCursor) consume(data []byte, rules []compiledAlertRule, counts map[string]int) int {
+func (c *alertCursor) consume(data []byte, rules []compiledAlertRule, counts map[string]int, matched ...func(string, []byte)) int {
 	skipped := 0
 	for len(data) > 0 {
 		i := bytes.IndexByte(data, '\n')
@@ -382,6 +420,9 @@ func (c *alertCursor) consume(data []byte, rules []compiledAlertRule, counts map
 			for _, rule := range rules {
 				if rule.matches(c.partial) {
 					counts[rule.ID]++
+					if len(matched) > 0 {
+						matched[0](rule.ID, c.partial)
+					}
 				}
 			}
 		}

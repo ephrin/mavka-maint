@@ -8,15 +8,21 @@ struct RuleNotifications: Codable, Equatable {
 }
 struct RulesDocument: Codable, Equatable {
     var version = 1
+    var processPreview: Bool
+    var includeBrowserHelper: Bool
     var cooldownSeconds: Int
     var notifications: RuleNotifications
     var rules: [AlertRule]
     init(settings: AppSettings) {
+        processPreview = settings.processPreview ?? false
+        includeBrowserHelper = settings.includeBrowserHelper ?? false
         cooldownSeconds = settings.cooldown
         notifications = RuleNotifications(enabled:settings.notifications,minimumLevel:settings.minimumLevel,sound:settings.sound)
         rules = settings.rules
     }
     func merge(into settings: inout AppSettings) {
+        settings.processPreview = processPreview
+        settings.includeBrowserHelper = includeBrowserHelper
         settings.rules = rules
         settings.cooldown = cooldownSeconds
         settings.notifications = notifications.enabled

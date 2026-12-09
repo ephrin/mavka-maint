@@ -19,7 +19,11 @@ and its child watcher.
    request. **Send test** submits a clearly labelled notification. If banners
    are disabled, use **Settings → System settings…** and allow notifications
    for **mavka-maint**. Focus and system notification settings still apply.
-3. Review **Rules**, then select **Start monitoring**. There is no history replay.
+3. In Settings, enable **Include the BrowserHelper subfolder** for 1Password’s
+   explicit CLI request markers. Enable **Preview my running op commands** to
+   see a limited command summary while a request is still running. Both options
+   default off and are also configurable in `rules.json`.
+4. Review **Rules**, then select **Start monitoring**. There is no history replay.
 
 ## Events come first
 
@@ -36,6 +40,55 @@ errors are shown in Events rather than silently replacing an unreadable archive.
 **Clear history…** asks for confirmation and clears the saved summaries without
 changing rules or monitoring. No raw log lines or returned 1Password item data
 are stored in this archive. User-defined rule names should not contain secrets.
+
+## Request details before and after approval
+
+While monitoring, **Live CLI request preview** appears above Events when one of
+your `op` commands is running. For example, `op item list --format=json` can be
+visible while the 1Password approval prompt is waiting. This is an independent
+process observation, not a verified association with that prompt or its app.
+1Password authorizes an **account/session**, so later commands can reuse the grant;
+the displayed command does not restrict what that grant permits. See the
+[1Password authorization model](https://www.1password.dev/cli/app-integration-security).
+
+The preview shows recognized actions and fixed output-format flags. Item targets,
+secret references, field selectors, other arguments and `op run` child commands
+are hidden because command arguments can themselves contain secrets. It never
+reads returned values or environment variables. It polls your own processes once
+per second, omits the cache daemon, and keeps no preview history. Quick commands,
+SDK requests, and background service-account activity are not fully covered.
+Exiting does not prove success, and merely running does not prove approval is pending.
+
+For completed CLI commands, open **1Password → Developer → View CLI → Activity**.
+That is 1Password’s own encrypted local activity history; its UI shows commands,
+calling applications, accounts and times. mavka-maint does not read the encrypted
+activity database. [1Password’s activity documentation](https://www.1password.dev/cli/app-integration#track-1password-cli-activity).
+
+Expand **Details & notification** on an event to see a representative matching
+file, timestamp when recorded with a timezone, and a recognized marker. A CLI
+request marker means a request was received for validation. A signature check is
+not a grant. A generic keyword match may have no further recognized details.
+Counts are matching lines, not distinct commands. Diagnostic logs observed here
+do not disclose command arguments, returned items/fields or the authorization
+outcome; the UI marks those limits explicitly. Source text is untrusted evidence.
+
+Older entries named “CLI authorization” appear as **Legacy CLI keyword match**.
+The old `cli` substring also matched `client`; those entries cannot establish
+CLI authorization. New starter patterns use word boundaries. Existing custom
+rules are not automatically rewritten during upgrades; review old substring rules.
+
+## When a notification is missed
+
+Event details retain whether notification delivery was disabled, below threshold,
+not authorized, rejected, submitted, or found in Notification Center. A successful
+submission or a Notification Center entry does **not** prove a banner was visible.
+A missing entry after one second may mean delay, dismissal or suppression.
+Older records have no delivery observation; that is shown explicitly.
+
+Info alerts are silent. Check **System Settings → Notifications** for mavka-maint’s
+Desktop/Notification Center settings, Focus, and “when mirroring or sharing the
+display.” macOS can hide banners during display sharing even when this app is
+allowed to notify. The app links to these settings but cannot override them.
 
 ## Folder permission recovery
 
@@ -56,7 +109,7 @@ The requested starter rules are case-insensitive:
 
 | Pattern | Mode | Level |
 | --- | --- | --- |
-| `cli\|authorization` | Go / RE2 regex | Info |
+| `\b(cli\|authorization)\b` | Go / RE2 regex | Info |
 | `denied\|error` | Go / RE2 regex | Warning |
 | `export` | Contains text | Critical |
 
@@ -106,14 +159,15 @@ should therefore also avoid secret values.
 
 ## Inspection limits
 
-Only the selected directory's own regular `.log` files are inspected; there is
-no recursion. Hidden names, known credential filenames, symlinks, hard links,
+The selected directory’s own regular `.log` files are inspected. The optional
+`includeBrowserHelper` setting also inspects only the direct `BrowserHelper` child
+within that selection. There is no general recursion. Hidden names, known credential filenames, symlinks, hard links,
 foreign-owned files, special files, and database formats are excluded. Directory
-ancestors cannot be symlinks. Access loss or more than 200 directory entries
+ancestors cannot be symlinks. Access loss or more than 200 directory entries in either inspected directory
 stops monitoring visibly. No model or model tool is involved.
 
 The helper checks once per second and reads at most 256 KiB per check, shared
-across files so a busy file cannot starve others. Heavy traffic can delay alerts.
+across files (split equally between the two directories when the helper is enabled) so a busy file cannot starve others. Heavy traffic can delay alerts.
 Lines are matched after a newline, with at most 32 KiB per line; oversized or
 binary lines are skipped with a notice. File rotation and truncation are handled,
 but polling can miss files created and deleted between checks, truncated data,
@@ -122,7 +176,7 @@ that appear as new input. This is a best-effort diagnostic monitor, not a
 tamper-resistant audit system.
 
 The UI never receives raw lines. The Go child returns fixed JSON status messages,
-rule IDs, levels and counts. Each configuration is at most 128 KiB, with at most
+rule IDs, levels, counts and allowlisted source metadata. Each configuration is at most 128 KiB, with at most
 50 rules and 256 bytes per pattern. EOF on the parent's control pipe also stops
 the watcher if the UI exits unexpectedly. Existing maintenance/model sandbox
 and repair approval boundaries remain unchanged; the alert backend is not an

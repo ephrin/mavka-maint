@@ -9,8 +9,8 @@
   "rules": [
     {
       "id": "cli-authorization",
-      "name": "CLI authorization",
-      "pattern": "cli|authorization",
+      "name": "CLI request or authorization mention",
+      "pattern": "\\b(cli|authorization)\\b",
       "mode": "regex",
       "level": "info",
       "enabled": true,
@@ -34,5 +34,7 @@
       "enabled": true,
       "caseSensitive": false
     }
-  ]
+  ],
+  "processPreview": false,
+  "includeBrowserHelper": false
 }

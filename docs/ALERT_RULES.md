@@ -87,6 +87,8 @@ A minimal valid configuration is:
 | --- | --- |
 | `version` | Required; currently `1` |
 | `rules` | Required array, maximum 50; `[]` disables all matching |
+| `processPreview` | Inspect your running `op` processes while monitoring; default `false`; redacted live summaries, not saved |
+| `includeBrowserHelper` | Also inspect `.log` files directly inside the selected folder’s `BrowserHelper` child; default `false` |
 | `cooldownSeconds` | Integer from 5 to 3600; default `30`, separately applied per rule |
 | `notifications.enabled` | Whether matches request banners; default `true` |
 | `notifications.minimumLevel` | `info`, `warning`, or `critical`; default `info` |
@@ -112,7 +114,7 @@ sample text. Severity does not bypass macOS Focus or notification permissions.
 
 ## Reload behavior and scope
 
-Changes to matching rules or cooldown restart the watcher from the current end
+Changes to matching rules, cooldown, or `includeBrowserHelper` restart the watcher from the current end
 of each log file. There is no replay; lines written during that brief transition
 can be missed. Notification-only edits do not restart the watcher. If monitoring
 was active, disabling all rules pauses it, and enabling a rule resumes it. A
@@ -128,9 +130,19 @@ Folder selection, its access bookmark, and resume-on-launch remain in the privat
 `settings.json` file. This also caches the last accepted alert preferences, but
 `rules.json` takes precedence. Do not edit the cache to configure rules. macOS
 notification access and login-item registration remain controlled by the OS and
-app setup. Editing rules does not broaden the selected log scope.
+app setup. The optional helper scope stays within the selected folder. It cannot choose a different path or grant OS access. `processPreview` controls a separate bounded read-only process inspection; neither setting executes an `op` command.
 
 Development tests can point the CLI at a private existing parent directory with
 `MAVKA_ALERTS_HOME=/absolute/private/test-directory`. Normal app launches ignore
 this environment override. Demo mode uses its own temporary rules file and logs,
 which are removed on quit.
+
+## 1Password request monitoring
+
+For the selected 1Password `logs` directory, set `includeBrowserHelper` and
+`processPreview` to `true` to enable helper markers and live request summaries.
+Use a regex pattern `"\\b(cli|authorization)\\b"` for whole-word mentions;
+`cli` by itself also matches `client`. To match only the observed request marker,
+use a contains rule for `CLI Request received - validating session type and process identifier`.
+Neither pattern establishes that access was granted. See [request details and
+notification troubleshooting](MAC_APP.md#request-details-before-and-after-approval).

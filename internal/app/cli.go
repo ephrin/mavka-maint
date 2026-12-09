@@ -68,6 +68,12 @@ func Run(ctx context.Context, args []string) error {
 		}
 		return alertsCLI(args[1:], os.Stdin, os.Stdout)
 	}
+	if args[0] == "op-preview" {
+		if len(args) != 1 || os.Getenv("MAVKA_COMPONENT") == "model" {
+			return errors.New("op-preview is a fixed user-run inspection, unavailable to model sessions")
+		}
+		return opPreviewCLI(ctx, os.Stdout)
+	}
 	if args[0] == "alert-history" {
 		if os.Getenv("MAVKA_COMPONENT") == "model" {
 			return errors.New("event history is unavailable to model sessions")

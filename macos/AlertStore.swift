@@ -24,12 +24,14 @@ struct AlertRule: Codable, Identifiable, Equatable {
     var enabled = true
     var caseSensitive = false
     static var starters: [AlertRule] { [
-        AlertRule(name: "CLI authorization", pattern: "cli|authorization", mode: "regex", level: .info),
+        AlertRule(name: "CLI request or authorization mention", pattern: "\\b(cli|authorization)\\b", mode: "regex", level: .info),
         AlertRule(name: "Denied or error", pattern: "denied|error", mode: "regex", level: .warning),
         AlertRule(name: "Export mentioned", pattern: "export", level: .critical)
     ] }
 }
 struct AppSettings: Codable {
+    var processPreview: Bool? = nil
+    var includeBrowserHelper: Bool? = nil
     var folder = ""
     var bookmark: Data? = nil
     var rules = AlertRule.starters
@@ -44,6 +46,7 @@ struct BackendConfig: Encodable {
     var rules: [AlertRule]
     var cooldown: Int
     var sample = ""
+    var includeBrowserHelper = false
 }
 struct BackendEvent: Decodable {
     var kind: String
@@ -53,6 +56,7 @@ struct BackendEvent: Decodable {
     var count: Int?
     var files: Int?
     var message: String?
+    var evidence: LogEvidence?
 }
 struct Activity: Codable, Identifiable {
     var id = UUID()
@@ -63,6 +67,8 @@ struct Activity: Codable, Identifiable {
     var detail: String
     var source = "Selected log folder"
     var kind = "match"
+    var evidence: LogEvidence? = nil
+    var notification: String? = nil
 }
 struct EventHistory: Decodable {
     var version: Int
@@ -101,6 +107,10 @@ struct EventHistory: Decodable {
     private var rulesDirectory = ""
     private var acceptedRules: RulesDocument?
     private var rulesTimer: Timer?
+    private var previewTimer: Timer?
+    private var previewBusy = false
+    @Published var previews: [OPPreview] = []
+    @Published var previewStatus = ""
     private var rulesReading = false
     private var rulesGeneration = UUID()
     private var rulesClosing = false
@@ -165,6 +175,7 @@ struct EventHistory: Decodable {
         rulesDirectory = demo ? URL(fileURLWithPath:settings.folder).deletingLastPathComponent().path : stateURL.deletingLastPathComponent().path
         loadHistory()
         reloadRulesFile(initial:true)
+        previewTimer = Timer.scheduledTimer(withTimeInterval:1,repeats:true) { [weak self] _ in DispatchQueue.main.async { self?.refreshPreview() } }
         rulesTimer = Timer.scheduledTimer(withTimeInterval:2,repeats:true) { [weak self] _ in
             DispatchQueue.main.async { self?.reloadRulesFile() }
         }
@@ -200,7 +211,7 @@ struct EventHistory: Decodable {
     private func acceptRulesFile(_ state: RulesFileState) {
         if rulesReady && rulesRevision == state.revision && rulesFileError == nil { return }
         let changed = acceptedRules != state.config
-        let needsRestart = settings.rules != state.config.rules || settings.cooldown != state.config.cooldownSeconds
+        let needsRestart = settings.rules != state.config.rules || settings.cooldown != state.config.cooldownSeconds || (settings.includeBrowserHelper ?? false) != state.config.includeBrowserHelper
         acceptedRules = state.config
         state.config.merge(into:&settings)
         rulesRevision = state.revision; rulesReady = true; rulesFileError = nil
@@ -330,7 +341,7 @@ struct EventHistory: Decodable {
         do {
             try child.run()
             process = child; control = input.fileHandleForWriting; outputPipe = output; errorPipe = errors
-            let config = BackendConfig(scope:settings.folder,rules:settings.rules,cooldown:settings.cooldown)
+            let config = BackendConfig(scope:settings.folder,rules:settings.rules,cooldown:settings.cooldown,includeBrowserHelper:settings.includeBrowserHelper ?? false)
             var data = try JSONEncoder().encode(config); data.append(10)
             try control?.write(contentsOf:data)
             phase = "Starting"; detail = "Checking the selected folder…"; errorMessage = nil
@@ -346,6 +357,7 @@ struct EventHistory: Decodable {
         if let child = process, child.isRunning { child.terminate() }
         process = nil; outputPipe = nil; errorPipe = nil
         scopedURL?.stopAccessingSecurityScopedResource(); scopedURL = nil
+        previews = []; previewStatus = ""
         phase = "Paused"; detail = "Monitoring is paused. Resume starts with new lines only."
         statusChanged?()
     }
@@ -371,8 +383,9 @@ struct EventHistory: Decodable {
                 guard let rule = settings.rules.first(where:{$0.id == event.ruleID}) else { continue }
                 let count = event.count ?? 1
                 totalMatches += count
-                addActivity(Activity(date:ISO8601DateFormatter().date(from:event.time) ?? Date(),title:rule.name,level:rule.level,count:count,detail:"Matched new log text. Credential access is unconfirmed.",source:sourceName))
-                if !demo { sendNotification(rule:rule,count:count) }
+                let item = Activity(date:ISO8601DateFormatter().date(from:event.time) ?? Date(),title:rule.name,level:rule.level,count:count,detail:event.evidence?.explanation ?? "Matched new log text. Credential access is unconfirmed.",source:sourceName,evidence:event.evidence,notification:demo ? "demo" : "pending")
+                addActivity(item)
+                if !demo { sendNotification(rule:rule,count:count,eventID:item.id) }
             case "notice": addActivity(Activity(title:"Inspection limit",level:.warning,count:event.count ?? 1,detail:event.message ?? "Some log data was skipped.",source:sourceName,kind:"notice"))
             default: break
             }
@@ -433,33 +446,67 @@ struct EventHistory: Decodable {
             }
         }
     }
-    private func sendNotification(rule: AlertRule, count: Int, test: Bool = false) {
-        guard notificationsAllowed else { if test { errorMessage = "Enable notifications first, or allow mavka-maint in macOS Notification Settings." }; return }
-        guard test || (settings.notifications && rule.level.rank >= settings.minimumLevel.rank) else { return }
-        let content = UNMutableNotificationContent()
-        content.title = test ? "mavka-maint • Test notification" : "\(rule.level.title) • \(rule.name)"
-        content.body = test ? "Notifications are connected. No log or vault was accessed for this test." : "\(count) new log line\(count == 1 ? "" : "s") matched this rule. No raw log text is shown."
-        content.threadIdentifier = "mavka-maint-" + rule.id
-        if settings.sound && rule.level != .info { content.sound = .default }
-        let notificationID = UUID().uuidString
-        let request = UNNotificationRequest(identifier:notificationID,content:content,trigger:nil)
-        UNUserNotificationCenter.current().add(request) { error in
+    private func receipt(_ id: UUID?, _ status: String, _ feedback: String) {
+        notificationFeedback = feedback
+        guard let id else { return }
+        if let i = activity.firstIndex(where:{$0.id == id}) { activity[i].notification = status }
+        guard let data = try? JSONSerialization.data(withJSONObject:["id":id.uuidString,"notification":status]) else { return }
+        historyPending += 1
+        runAppHelper(["alert-history","notification"],payload:data,isolatedDirectory:demo ? rulesDirectory : nil,queue:historyQueue,responseLimit:1024*1024) { [weak self] result in
+            guard let self else { return }; self.historyPending -= 1
+            if case .failure(let error) = result { self.historyError = "Notification status could not be saved. " + error.localizedDescription }
+        }
+    }
+    private func sendNotification(rule: AlertRule, count: Int, test: Bool = false, eventID: UUID? = nil) {
+        if !test && !settings.notifications { receipt(eventID,"disabled","Notifications are disabled in rules.json."); return }
+        if !test && rule.level.rank < settings.minimumLevel.rank { receipt(eventID,"below_threshold","This event is below the notification threshold."); return }
+        // Check current permission for every event, avoiding a stale startup cache.
+        UNUserNotificationCenter.current().getNotificationSettings { value in
             DispatchQueue.main.async {
-                if let error { self.errorMessage = "Notification could not be submitted: " + error.localizedDescription }
-                else if test {
-                    self.notificationFeedback = "Test submitted to macOS. Checking delivery…"
-                    DispatchQueue.main.asyncAfter(deadline:.now()+1) {
-                        UNUserNotificationCenter.current().getDeliveredNotifications { delivered in
-                            let found = delivered.contains { $0.request.identifier == notificationID }
-                            DispatchQueue.main.async {
-                                self.notificationFeedback = found ? "Test delivered to Notification Center. Banners follow macOS settings." : "Test submitted. macOS may delay or suppress its banner."
+                guard value.authorizationStatus == .authorized || value.authorizationStatus == .provisional else {
+                    self.receipt(eventID,"not_authorized","macOS has not allowed notifications. Open Notification Settings."); return
+                }
+                let content = UNMutableNotificationContent()
+                content.title = test ? "mavka-maint • Test notification" : "\(rule.level.title) • \(rule.name)"
+                content.body = test ? "Notifications are connected. No log or vault was accessed for this test." : "\(count) new log line\(count == 1 ? "" : "s") matched. Open Events for evidence and delivery details."
+                content.threadIdentifier = "mavka-maint-" + rule.id
+                if self.settings.sound && rule.level != .info { content.sound = .default }
+                let notificationID = UUID().uuidString
+                let request = UNNotificationRequest(identifier:notificationID,content:content,trigger:nil)
+                UNUserNotificationCenter.current().add(request) { error in
+                    DispatchQueue.main.async {
+                        if error != nil { self.receipt(eventID,"failed","macOS rejected the notification."); return }
+                        self.receipt(eventID,"submitted","Submitted to macOS; checking Notification Center…")
+                        DispatchQueue.main.asyncAfter(deadline:.now()+1) {
+                            UNUserNotificationCenter.current().getDeliveredNotifications { delivered in
+                                let found = delivered.contains { $0.request.identifier == notificationID }
+                                DispatchQueue.main.async {
+                                    self.receipt(eventID,found ? "in_center" : "not_found",found ? "Found in Notification Center. Banner visibility is not confirmed." : "Submitted, but not found in Notification Center (may be delayed, dismissed or suppressed).")
+                                }
                             }
                         }
                     }
                 }
+                if !test && rule.level == .critical { NSApp.dockTile.badgeLabel = "!" }
             }
         }
-        if !test && rule.level == .critical { NSApp.dockTile.badgeLabel = "!" }
+    }
+    private func refreshPreview() {
+        guard !rulesClosing, running, settings.processPreview == true, !demo else { previews=[]; return }
+        guard !previewBusy else { return }; previewBusy=true
+        let token=generation
+        runAppHelper(["op-preview"],responseLimit:16384) { [weak self] result in
+            guard let self else { return }; self.previewBusy=false
+            guard self.generation == token, self.settings.processPreview == true else { return }
+            switch result {
+            case .success(let data):
+                if let snapshot=try? JSONDecoder().decode(OPSnapshot.self,from:data) {
+                    self.previews=snapshot.processes
+                    self.previewStatus=snapshot.limited ? "Inspection limit reached; some processes may be missing." : "Checking your running op processes every second."
+                } else { self.previews=[]; self.previewStatus="Process preview returned invalid data." }
+            case .failure: self.previews=[]; self.previewStatus="Process preview unavailable. Log monitoring continues."
+            }
+        }
     }
     func testNotification() {
         sendNotification(rule:AlertRule(name:"Notification test",pattern:"test",level:.warning),count:1,test:true)
@@ -521,5 +568,5 @@ struct EventHistory: Decodable {
             }
         }
     }
-    func shutdown() { rulesClosing = true; rulesTimer?.invalidate(); rulesTimer = nil; stop(); if let root = demoRoot { try? FileManager.default.removeItem(at:root) } }
+    func shutdown() { rulesClosing = true; previewTimer?.invalidate(); rulesTimer?.invalidate(); rulesTimer = nil; stop(); if let root = demoRoot { try? FileManager.default.removeItem(at:root) } }
 }

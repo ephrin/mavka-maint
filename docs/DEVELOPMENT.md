@@ -34,6 +34,9 @@ runtime/model files must be preserved during cleanup and uninstall.
 | `internal/app/cli.go` | Command routing; alert commands bypass model startup |
 | `internal/app/alert_config.go` | Rules JSON defaults/validation, revision checks, private atomic saves, `alerts` CLI |
 | `internal/app/alert_history.go` | Fixed metadata archive, bounded validation, newest-first retention and private atomic writes |
+| `internal/app/alert_evidence.go` | Allowlisted log markers, timestamp/PID extraction and archive validation; never raw line export |
+| `internal/app/op_preview.go` | Fixed bounded own-user process inspection, safe command summaries; no command execution |
+| `macos/EventDetails.swift` | Event evidence, delivery explanations and transient CLI preview |
 | `internal/app/alert_rules.go` | Bounded matching, file rotation/truncation, per-rule cooldown, fixed JSON output |
 | `internal/app/watch_onepassword.go` | Metadata-only watcher and safe directory traversal |
 | `macos/RulesFile.swift` | Codable rules protocol and shared bounded helper process transport |
@@ -69,7 +72,7 @@ reject callbacks from superseded reads and shutdown. Invalid edits preserve the
 accepted configuration; invalid startup waits rather than using an unverified
 cache. The rule editor holds its opening revision until save.
 
-Rules/cooldown edits restart monitoring at EOF; notification edits do not.
+Rules/cooldown/helper-scope edits restart monitoring at EOF; notification edits do not.
 `monitoringRequested` distinguishes an explicit user pause from a pause caused
 by an empty/disabled rules list. File changes can resume the latter, but cannot
 resume an explicit pause. The last accepted preferences are cached in
@@ -83,12 +86,18 @@ Native code currently uses Swift 5 language mode and main-actor UI state.
 
 ## Event history and folder access
 
-`alert-history read|add|clear` is an internal app protocol with a fixed
+`alert-history read|add|clear|notification` is an internal app protocol with a fixed
 `events.json` destination under the app state directory. It is not an MCP tool
 and model sessions are refused. `add` accepts one metadata record of at most
 4 KiB; the archive accepts at most 500 records / 1 MiB. Records contain UUID,
 RFC3339 date, rule title, level, count, fixed detail/source label and kind
-(`match`, `notice`, `status`). Unknown fields and unsafe files are rejected.
+(`match`, `notice`, `status`), plus optional `evidence` and `notification`.
+Evidence contains a relative safe log filename, an allowlisted marker kind,
+optional RFC3339 timestamp and optional PID. Each cooldown group retains only
+one representative matching line’s metadata. The `notification` action accepts
+only UUID/status and updates an existing record without resurrecting cleared
+records. Status is an enum, never a raw system error. Missing new fields remain
+compatible with old archives. Unknown fields and unsafe files are rejected.
 Normal append refuses corrupted history; an explicit clear can reset it.
 
 `AlertStore` sends history commands on a serial utility queue. Reads merge with
@@ -108,6 +117,30 @@ broad disk access or weakening the maintenance model sandbox.
 The privacy shortcut uses the macOS Files & Folders URL route, falling back to
 the Privacy & Security pane if opening fails. OS-version routing and grants are
 verified in the native UI, not inferred from the return value of `open`.
+
+## CLI preview boundary
+
+`op-preview` is a user-run, macOS-only helper, absent from MCP and refused when
+`MAVKA_COMPONENT=model`. It executes only `/usr/bin/pgrep -x -u UID op` and fixed
+`/bin/ps` inspections for at most eight PIDs. Total deadline: two seconds; bounded
+stdout (4 KiB discovery, 2 KiB identity, 8 KiB args per process), discarded stderr,
+no shell, minimal environment. Own UID/executable/start-time checks bracket each
+argument read to reject disappearing/reused PIDs. A process can still spoof its
+name/arguments, so the UI never treats this as authenticated 1Password evidence.
+
+`ps` arguments have ambiguous word boundaries. Only fixed recognized actions and
+output-format flags are emitted; arbitrary targets, selectors, nested commands
+and assignments are hidden. Raw arguments exist briefly in the helper’s memory,
+never in UI output or saved history. No env or `op` result is inspected. The app
+polls only while monitoring with `processPreview` enabled; demo mode disables it.
+Callbacks use the monitoring generation; pause/quit clears the preview. This is
+not a global command recorder or a new model diagnostic/repair capability.
+
+Notification sends fetch current OS permission each time. Every normal match
+records a status; a one-second Notification Center lookup is only a receipt,
+not proof of banner presentation. The app does not infer Focus/sharing settings
+from this API. Legacy CLI labels are annotated in presentation without rewriting
+or deleting archived evidence.
 
 ## Safe test workflow
 

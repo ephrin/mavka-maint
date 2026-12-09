@@ -107,3 +107,21 @@ then checks English and Ukrainian model proposals in isolated state. It unloads
 all fixture services and stops its own model in cleanup. `MAVKA_TEST_BINARY` may
 select the installed executable for the same native lifecycle checks. No existing
 user service is selected or changed by this evaluation.
+
+
+## Native log alerts and CLI preview (v0.6)
+
+The native app is separate from model/repair execution. Its helpers are not MCP
+tools. The selected log folder (optionally its direct BrowserHelper child) is
+read with bounded scans and link/owner checks. Only allowlisted source metadata
+and rule summaries reach the UI/archive. Log contents can be forged; extracted
+markers do not prove a credential read or successful authorization.
+
+Opt-in process preview reads bounded argument listings for the current user’s
+`op` processes. Raw arguments can contain secrets and exist briefly in helper
+memory; output uses only recognized command actions and fixed format flags.
+Targets, selectors and other arguments are hidden, previews are not saved, and
+neither environment nor command results are read. Process names can be spoofed,
+PIDs reused, and polling can miss short commands. Previewing a command does not
+bind it to a prompt or restrict the account/session grant made in 1Password.
+No OS permission or authentication policy is changed by the monitor.

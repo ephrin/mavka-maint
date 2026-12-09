@@ -117,11 +117,30 @@ Fixed selected-folder access by opening only the requested directory for reading
 while checking all ancestor and leaf identities. A regression test covers a
 search-only parent; symlink protections remain. After the folder was selected,
 the installed app monitored 13 regular 1Password log files. A real `op item list`
-authorization attempt generated a CLI authorization event (two matching lines),
-which survived quitting/reopening the app. The item-list request itself timed
-out awaiting 1Password approval; no successful item-name listing is claimed.
+authorization attempt generated two matches under the old CLI rule, retained
+across restart. Subsequent inspection found these were signature-check lines
+containing `client`, falsely matched by `cli`; they were not evidence of approval.
+The first item-list attempt timed out. A later user-approved metadata listing
+succeeded and was visible in 1Password’s native Developer → CLI → Activity.
 
 Added Open Privacy Settings and Choose folder again actions. The shortcut was
 verified to open macOS Privacy & Security → Files & Folders, with mavka-maint
 listed. No system permission toggle or broader disk access was enabled by the
 agent. The selected-folder grant was sufficient after the watcher fix.
+
+
+## 9 December 2026 — Request evidence and pre-approval preview (v0.6)
+
+Added explicit helper-log scope, allowlisted evidence extraction, expandable event
+details, persisted notification receipts, and opt-in live own-user CLI process
+summaries. Corrected starter word boundaries and labelled old ambiguous events.
+Files remain configurable through the validated rules CLI. Default preview/helper
+options are off; enabled in the user’s local configuration for this requested setup.
+
+An installed-app check captured a CLI-request marker and its log timestamp from
+BrowserHelper while the 1Password authorization dialog was pending, simultaneously
+showing `op item list --format=json` in the live preview. No grant was performed
+by the agent; the bounded diagnostic request was cancelled. The corresponding
+notification was found in Notification Center. macOS allowed the app’s banners,
+but global display-sharing notifications were off; no privacy toggle was changed.
+Actual banner visibility and exact item/field reads are not established.

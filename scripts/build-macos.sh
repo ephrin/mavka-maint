@@ -9,7 +9,7 @@ go build -trimpath -o "$app_path/Contents/MacOS/mavka-maint" ./cmd/mavka-maint
 machine_arch=$(uname -m)
 xcrun swiftc -swift-version 5 -target "$machine_arch-apple-macosx13.0" -O \
   -framework AppKit -framework SwiftUI -framework UserNotifications -framework ServiceManagement \
-  macos/RulesFile.swift macos/AlertStore.swift macos/Views.swift macos/main.swift -o "$app_path/Contents/MacOS/mavka-maint-ui"
+  macos/RulesFile.swift macos/EventDetails.swift macos/AlertStore.swift macos/Views.swift macos/main.swift -o "$app_path/Contents/MacOS/mavka-maint-ui"
 icon_work=$(mktemp -d "$project_dir/bin/.mavka-maint-icons.XXXXXX")
 trap 'rm -rf "$icon_work"' EXIT HUP INT TERM
 xcrun swiftc macos/Icon.swift -o "$icon_work/mavka-maint-icon"

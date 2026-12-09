@@ -2,7 +2,7 @@
 
 Status: macOS diagnostic assistant with supervised file repairs and a narrow
 failed-user-service restart recipe, plus a native macOS log-alert app with
-file-based rules and persistent event summaries (v0.5.0). The
+file-based rules and persistent event summaries (v0.6.0). The
 distinctive PATH executable requirement is complete. The full project release
 criteria are not yet met. See SECURITY.md for the threat model and limitations.
 
@@ -13,6 +13,27 @@ disposable jobs; temporary state did not provide VM isolation. Future acceptance
 runs use the newly added guest-only guard described in the design. Positive
 validation of those runners in a real guest remains pending.
 
+## v0.6 request details and notification check — 9 December 2026
+
+`make check`, `make build` and the signed native build passed. Added fixtures cover
+word-boundary false positives, allowlisted extraction without raw values, private
+evidence/receipt round trips, late receipts after clear, optional-scope symlink
+refusal, default-off options, command-argument redaction and output limits.
+
+The installed app monitored 63 regular root/helper log files. During a pending
+1Password authorization prompt, Events showed the live metadata-list command,
+a helper CLI-request marker, its source and log timestamp, and a Notification
+Center receipt. The test command was cancelled without agent approval. Diagnostic
+logs did not provide the command’s target fields or the grant result. 1Password’s
+own completed CLI activity table did show the prior successful metadata command.
+
+macOS app notifications, Desktop and Notification Center were enabled. Notifications
+while sharing/mirroring were off. This explains possible suppression during UI
+inspection, but does not prove the cause of every earlier missed banner. Info
+alerts are intentionally silent. No global notification/privacy setting was changed.
+These are app/fixture checks, not the bilingual suite, reboot/login test, 30-minute
+stability run, complete access audit, or a security boundary against hostile processes.
+
 ## v0.5 event history and real log check — 9 December 2026
 
 Go vet/tests, the CLI build, native build and strict signature verification pass.
@@ -21,10 +42,11 @@ clear persistence, private file modes, corrupted-history preservation, symlink
 refusal, and a selected log directory beneath a search-only parent.
 
 Native inspection verified Events as the launch/reopen destination, live matching
-of an actual 1Password authorization attempt, the persisted event after quit and
-relaunch, and active monitoring of 13 regular log files. The request yielded two
-lines matching the CLI/authorization rule. The `op item list` operation timed out
-waiting for user authorization, so item-name retrieval remains unverified.
+during an actual 1Password authorization attempt, the persisted event after quit
+and relaunch, and active monitoring of 13 regular log files. Correction: the two
+CLI-rule matches were signature-check lines containing `client`, not CLI-grant
+evidence. The first item-list request timed out; a later user-approved metadata
+listing succeeded and appeared in 1Password’s own CLI Activity UI.
 
 Open Privacy Settings reached the Files & Folders pane and the app's row. The
 agent changed no macOS permission toggle or broad disk grant. These checks do

@@ -22,10 +22,12 @@ type alertPreferences struct {
 	Sound        bool   `json:"sound"`
 }
 type alertDocument struct {
-	Version         int              `json:"version"`
-	CooldownSeconds int              `json:"cooldownSeconds"`
-	Notifications   alertPreferences `json:"notifications"`
-	Rules           []alertRule      `json:"rules"`
+	ProcessPreview       bool             `json:"processPreview"`
+	IncludeBrowserHelper bool             `json:"includeBrowserHelper"`
+	Version              int              `json:"version"`
+	CooldownSeconds      int              `json:"cooldownSeconds"`
+	Notifications        alertPreferences `json:"notifications"`
+	Rules                []alertRule      `json:"rules"`
 }
 type alertDocumentState struct {
 	Revision string        `json:"revision"`
@@ -98,10 +100,12 @@ func decodeAlertDocument(data []byte) (alertDocument, error) {
 		return result, errors.New("rules file exceeds 128 KiB")
 	}
 	var raw struct {
-		Version         int               `json:"version"`
-		CooldownSeconds *int              `json:"cooldownSeconds"`
-		Notifications   json.RawMessage   `json:"notifications"`
-		Rules           []json.RawMessage `json:"rules"`
+		ProcessPreview       bool              `json:"processPreview"`
+		IncludeBrowserHelper bool              `json:"includeBrowserHelper"`
+		Version              int               `json:"version"`
+		CooldownSeconds      *int              `json:"cooldownSeconds"`
+		Notifications        json.RawMessage   `json:"notifications"`
+		Rules                []json.RawMessage `json:"rules"`
 	}
 	if err := strictAlertJSON(data, &raw); err != nil {
 		return result, err
@@ -112,7 +116,7 @@ func decodeAlertDocument(data []byte) (alertDocument, error) {
 	if raw.Rules == nil {
 		return result, errors.New("rules must be an array (use [] to disable all matching)")
 	}
-	result = alertDocument{Version: 1, CooldownSeconds: 30, Notifications: alertPreferences{true, "info", true}, Rules: []alertRule{}}
+	result = alertDocument{ProcessPreview: raw.ProcessPreview, IncludeBrowserHelper: raw.IncludeBrowserHelper, Version: 1, CooldownSeconds: 30, Notifications: alertPreferences{true, "info", true}, Rules: []alertRule{}}
 	if raw.CooldownSeconds != nil {
 		result.CooldownSeconds = *raw.CooldownSeconds
 	}

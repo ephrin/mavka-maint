@@ -231,6 +231,7 @@ struct ActivityView: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
+            if store.settings.processPreview == true { RequestPreviewView(store:store) }
             HStack(spacing:12) {
                 Circle().fill(store.running ? accent : Color.secondary).frame(width:8,height:8)
                 VStack(alignment:.leading,spacing:4) {
@@ -262,7 +263,7 @@ struct ActivityView: View {
                 }.frame(maxWidth:.infinity).padding(.vertical,42).card()
             }
             ForEach(visible) {ActivityRow(item:$0)}
-            Text("Keeps the latest 500 events privately on this Mac across restarts. Stores names, levels, times and counts; never raw log lines or vault values.").font(.system(size:11)).foregroundStyle(.secondary)
+            Text("Keeps the latest 500 events privately on this Mac across restarts. Stores summaries, bounded source evidence and notification status; never raw log lines or vault values.").font(.system(size:11)).foregroundStyle(.secondary)
         }.confirmationDialog("Clear saved event history?",isPresented:$confirmClear,titleVisibility:.visible) {
             Button("Clear history",role:.destructive,action:store.clearActivity)
             Button("Cancel",role:.cancel) {}
@@ -272,11 +273,14 @@ struct ActivityView: View {
 struct ActivityRow: View {
     let item: Activity
     var body: some View {
+        VStack(alignment:.leading,spacing:12) {
         HStack(alignment:.top,spacing:13) {
             Image(systemName:item.level.symbol).foregroundStyle(item.level.color).font(.system(size:18)).frame(width:25).padding(.top,2)
-            VStack(alignment:.leading,spacing:6) {HStack {Text(item.title).font(.system(size:13,weight:.semibold));LevelPill(level:item.level)};Text(item.detail).font(.system(size:11)).foregroundStyle(.secondary);Text(item.source).font(.system(size:10)).foregroundStyle(.tertiary)}
+            VStack(alignment:.leading,spacing:6) {HStack {Text(item.displayTitle).font(.system(size:13,weight:.semibold));LevelPill(level:item.level)};Text(item.detail).font(.system(size:11)).foregroundStyle(.secondary);Text(item.source).font(.system(size:10)).foregroundStyle(.tertiary)}
             Spacer()
             VStack(alignment:.trailing,spacing:6) {Text(item.date,format:.dateTime.month(.abbreviated).day().hour().minute().second()).font(.system(size:11,design:.monospaced)).foregroundStyle(.secondary);Text(item.kind == "status" ? "Status" : "\(item.count) match\(item.count==1 ? "" : "es")").font(.system(size:10)).foregroundStyle(.secondary)}
+        }
+        EventDetails(item:item)
         }.padding(16).card()
     }
 }
@@ -286,6 +290,10 @@ struct SettingsView: View {
         VStack(alignment:.leading,spacing:20) {
             VStack(alignment:.leading,spacing:12) {
                 Text("Log folder access").font(.headline)
+                Toggle("Include the BrowserHelper subfolder",isOn:Binding(get:{store.settings.includeBrowserHelper ?? false},set:{store.settings.includeBrowserHelper=$0;store.changedSettings()})).disabled(!store.rulesReady || store.rulesBusy)
+                Text("1Password records explicit CLI request markers there. This reads only .log files in that one child folder, using the selected folder’s access.").font(.system(size:11)).foregroundStyle(.secondary)
+                Toggle("Preview my running op commands",isOn:Binding(get:{store.settings.processPreview ?? false},set:{store.settings.processPreview=$0;store.changedSettings()})).disabled(!store.rulesReady || store.rulesBusy)
+                Text("While monitoring: local process inspection once a second, with secret-bearing arguments hidden. No preview history or command output is saved.").font(.system(size:11)).foregroundStyle(.secondary)
                 Text(store.settings.folder.isEmpty ? "No folder selected." : store.settings.folder).font(.system(size:11,design:.monospaced)).foregroundStyle(.secondary).textSelection(.enabled)
                 HStack {Button("Open Privacy Settings",action:store.openPrivacySettings);Button("Choose folder again…",action:store.chooseFolder)}
                 Text("Review mavka-maint in macOS Privacy & Security → Files & Folders, then retry monitoring. macOS controls access; this app cannot grant itself permission.").font(.system(size:11)).foregroundStyle(.secondary)
@@ -299,7 +307,7 @@ struct SettingsView: View {
                 Picker("Group repeated matches per rule",selection:Binding(get:{store.settings.cooldown},set:{store.settings.cooldown=$0;store.changedSettings()})){ForEach(Array(Set([5,15,30,60,300,store.settings.cooldown])).sorted(),id:\.self){Text("Every \($0) seconds").tag($0)}}
                 HStack {Text("macOS permission: \(store.notificationStatus)").foregroundStyle(.secondary);Spacer();Button("Enable…"){store.requestNotifications()};Button("Send test"){store.testNotification()};Button("System settings…"){store.openNotificationSettings()}}
                 if !store.notificationFeedback.isEmpty { Text(store.notificationFeedback).font(.system(size:11)).foregroundStyle(accent) }
-                Text("Critical rules have their own alert cooldown and a Dock badge. They do not bypass Focus or Do Not Disturb.").font(.system(size:11)).foregroundStyle(.secondary)
+                Text("Info notifications are silent. Critical rules add a Dock badge, but do not bypass Focus or macOS suppression while mirroring/sharing a display. Events retain the delivery observation; a visible banner cannot be confirmed.").font(.system(size:11)).foregroundStyle(.secondary)
             }.font(.system(size:12)).padding(22).card().disabled(store.rulesBusy || !store.rulesReady)
             VStack(alignment:.leading,spacing:18) {
                 Text("Startup & menu bar").font(.headline)

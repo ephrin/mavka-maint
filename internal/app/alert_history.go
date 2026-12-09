@@ -22,14 +22,16 @@ const alertHistoryCount = 500
 var historyEventID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 type historyEvent struct {
-	ID     string    `json:"id"`
-	Date   time.Time `json:"date"`
-	Title  string    `json:"title"`
-	Level  string    `json:"level"`
-	Count  int       `json:"count"`
-	Detail string    `json:"detail"`
-	Source string    `json:"source"`
-	Kind   string    `json:"kind"`
+	Evidence     *logEvidence `json:"evidence,omitempty"`
+	Notification string       `json:"notification,omitempty"`
+	ID           string       `json:"id"`
+	Date         time.Time    `json:"date"`
+	Title        string       `json:"title"`
+	Level        string       `json:"level"`
+	Count        int          `json:"count"`
+	Detail       string       `json:"detail"`
+	Source       string       `json:"source"`
+	Kind         string       `json:"kind"`
 }
 type historyDocument struct {
 	Version int            `json:"version"`
@@ -37,6 +39,12 @@ type historyDocument struct {
 }
 
 func validateHistoryEvent(event historyEvent) error {
+	if err := validateLogEvidence(event.Evidence); err != nil {
+		return err
+	}
+	if !validNotification(event.Notification) {
+		return errors.New("invalid notification status")
+	}
 	if !historyEventID.MatchString(event.ID) || event.Date.IsZero() || event.Count < 0 || event.Count > 1000000000 {
 		return errors.New("invalid event identifier, date or count")
 	}
@@ -87,8 +95,21 @@ func decodeHistory(data []byte) (historyDocument, error) {
 // A fixed metadata-only archive, separate from configuration and raw logs.
 // Commands are intentionally absent from the model's MCP registry.
 func alertHistoryCLI(args []string, input io.Reader, output io.Writer) error {
-	if len(args) != 1 || (args[0] != "read" && args[0] != "add" && args[0] != "clear") {
-		return errors.New("usage: mavka-maint alert-history read|add|clear")
+	if len(args) != 1 || (args[0] != "read" && args[0] != "add" && args[0] != "clear" && args[0] != "notification") {
+		return errors.New("usage: mavka-maint alert-history read|add|clear|notification")
+	}
+	var receipt struct {
+		ID           string `json:"id"`
+		Notification string `json:"notification"`
+	}
+	if args[0] == "notification" {
+		data, err := io.ReadAll(io.LimitReader(input, 1025))
+		if err != nil {
+			return err
+		}
+		if len(data) > 1024 || strictAlertJSON(data, &receipt) != nil || !historyEventID.MatchString(receipt.ID) || receipt.Notification == "" || !validNotification(receipt.Notification) {
+			return errors.New("invalid notification receipt")
+		}
 	}
 	var event historyEvent
 	if args[0] == "add" {
@@ -142,6 +163,13 @@ func alertHistoryCLI(args []string, input io.Reader, output io.Writer) error {
 		}
 	}
 	switch args[0] {
+	case "notification":
+		for i := range doc.Events {
+			if doc.Events[i].ID == receipt.ID {
+				doc.Events[i].Notification = receipt.Notification
+				break
+			}
+		}
 	case "add":
 		duplicate := false
 		for _, old := range doc.Events {
@@ -197,4 +225,12 @@ func alertHistoryCLI(args []string, input io.Reader, output io.Writer) error {
 		return err
 	}
 	return json.NewEncoder(output).Encode(doc)
+}
+
+func validNotification(status string) bool {
+	switch status {
+	case "", "pending", "disabled", "below_threshold", "not_authorized", "submitted", "in_center", "not_found", "failed", "demo":
+		return true
+	}
+	return false
 }
