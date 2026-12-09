@@ -34,22 +34,29 @@ struct RulesFileError: LocalizedError {
 }
 
 // Uses the same Go parser and file checks as the public terminal commands.
-// No inspected log text, bookmark, or selected log scope enters this protocol.
 func runRulesFileCommand(_ arguments: [String], document: RulesDocument? = nil, isolatedDirectory: String? = nil, completion: @escaping (Result<RulesFileState, Error>) -> Void) {
+    do {
+        let payload = try document.map { try JSONEncoder().encode($0) } ?? Data()
+        runAppHelper(["alerts"] + arguments,payload:payload,isolatedDirectory:isolatedDirectory) { result in
+            completion(result.flatMap { data in Result { try JSONDecoder().decode(RulesFileState.self,from:data) } })
+        }
+    } catch { completion(.failure(error)) }
+}
+
+// The archive uses a serial queue so writes, clear, and reload cannot reorder.
+// All helper commands are fixed protocols; no raw logs enter this channel.
+func runAppHelper(_ arguments: [String], payload: Data = Data(), isolatedDirectory: String? = nil, queue: DispatchQueue = DispatchQueue.global(qos:.utility), responseLimit: Int = 128 * 1024, completion: @escaping (Result<Data, Error>) -> Void) {
     guard let executable = Bundle.main.url(forAuxiliaryExecutable:"mavka-maint") else {
-        completion(.failure(RulesFileError(message:"The bundled configuration helper is missing."))); return
+        completion(.failure(RulesFileError(message:"The bundled helper is missing."))); return
     }
-    let payload: Data
-    do { payload = try document.map { try JSONEncoder().encode($0) } ?? Data() }
-    catch { completion(.failure(error)); return }
-    guard payload.count <= 128 * 1024 else { completion(.failure(RulesFileError(message:"Rules exceed the 128 KiB limit."))); return }
-    DispatchQueue.global(qos:.utility).async {
+    guard payload.count <= 128 * 1024 else { completion(.failure(RulesFileError(message:"Request exceeds the 128 KiB limit."))); return }
+    queue.async {
         let child = Process(), input = Pipe(), output = Pipe(), errors = Pipe()
-        child.executableURL = executable; child.arguments = ["alerts"] + arguments
+        child.executableURL = executable; child.arguments = arguments
         child.environment = ["PATH":"/usr/bin:/bin", "HOME":NSHomeDirectory(), "LANG":"en_US.UTF-8"]
         if let isolatedDirectory { child.environment?["MAVKA_ALERTS_HOME"] = isolatedDirectory }
         child.standardInput = input; child.standardOutput = output; child.standardError = errors
-        let result: Result<RulesFileState, Error>
+        let result: Result<Data, Error>
         do {
             try child.run()
             defer {
@@ -70,10 +77,10 @@ func runRulesFileCommand(_ arguments: [String], document: RulesDocument? = nil, 
             let failures = errors.fileHandleForReading.readDataToEndOfFile()
             child.waitUntilExit()
             guard child.terminationStatus == 0 else {
-                throw RulesFileError(message:String(data:failures.prefix(4096),encoding:.utf8)?.trimmingCharacters(in:.whitespacesAndNewlines) ?? "Configuration command failed.")
+                throw RulesFileError(message:String(data:failures.prefix(4096),encoding:.utf8)?.trimmingCharacters(in:.whitespacesAndNewlines) ?? "Local helper failed.")
             }
-            guard bytes.count <= 128 * 1024 else { throw RulesFileError(message:"Configuration response exceeded its limit.") }
-            result = .success(try JSONDecoder().decode(RulesFileState.self,from:bytes))
+            guard bytes.count <= responseLimit else { throw RulesFileError(message:"Helper response exceeded its limit.") }
+            result = .success(bytes)
         } catch { result = .failure(error) }
         DispatchQueue.main.async { completion(result) }
     }

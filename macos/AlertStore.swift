@@ -54,24 +54,37 @@ struct BackendEvent: Decodable {
     var files: Int?
     var message: String?
 }
-struct Activity: Identifiable {
+struct Activity: Codable, Identifiable {
     var id = UUID()
     var date = Date()
     var title: String
     var level: AlertLevel
     var count: Int
     var detail: String
+    var source = "Selected log folder"
+    var kind = "match"
+}
+struct EventHistory: Decodable {
+    var version: Int
+    var events: [Activity]
 }
 
 @MainActor final class AlertStore: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
     @Published var settings = AppSettings()
-    @Published var selection = "Overview"
+    @Published var selection = "Events"
     @Published var phase = "Paused"
     @Published var detail = "Choose a log folder to get started."
     @Published var errorMessage: String?
     @Published var notificationStatus = "Checking…"
     @Published var notificationFeedback = ""
     @Published var activity: [Activity] = []
+    @Published var historyError: String?
+    @Published var historyLoaded = false
+    @Published var historyBusy = false
+    private let historyQueue = DispatchQueue(label:"local.mavka-maint.history",qos:.utility)
+    private var historyPending = 0
+    var pendingHistoryWrites: Bool { historyPending > 0 }
+    var sourceName: String { demo ? "Demo logs" : settings.folder == defaultLogPath ? "1Password logs" : "Selected log folder" }
     @Published var files = 0
     @Published var lastCheck: Date?
     @Published var loginEnabled = false
@@ -150,6 +163,7 @@ struct Activity: Identifiable {
         refreshNotifications()
         refreshLogin()
         rulesDirectory = demo ? URL(fileURLWithPath:settings.folder).deletingLastPathComponent().path : stateURL.deletingLastPathComponent().path
+        loadHistory()
         reloadRulesFile(initial:true)
         rulesTimer = Timer.scheduledTimer(withTimeInterval:2,repeats:true) { [weak self] _ in
             DispatchQueue.main.async { self?.reloadRulesFile() }
@@ -255,6 +269,11 @@ struct Activity: Identifiable {
             }
         }
     }
+    func openPrivacySettings() {
+        let routes = ["x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders", "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"]
+        for route in routes { if let url = URL(string:route), NSWorkspace.shared.open(url) { return } }
+        errorMessage = "Open System Settings → Privacy & Security → Files & Folders, review mavka-maint, then retry monitoring."
+    }
     func openNotificationSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") { NSWorkspace.shared.open(url) }
     }
@@ -273,7 +292,7 @@ struct Activity: Identifiable {
         monitoringRequested = true
         guard rulesReady else { detail = "Waiting for a valid rules file before monitoring."; return }
         guard process == nil else { return }
-        guard !settings.folder.isEmpty else { selection = "Overview"; errorMessage = "Choose a log folder first."; return }
+        guard !settings.folder.isEmpty else { selection = "Setup"; errorMessage = "Choose a log folder first."; return }
         guard activeRules > 0 else { selection = "Rules"; errorMessage = "Enable at least one matching rule."; return }
         if let bookmark = settings.bookmark {
             var stale = false
@@ -330,7 +349,11 @@ struct Activity: Identifiable {
         phase = "Paused"; detail = "Monitoring is paused. Resume starts with new lines only."
         statusChanged?()
     }
-    private func fail(_ message: String) { phase = "Needs attention"; detail = message; errorMessage = message; statusChanged?() }
+    private func fail(_ message: String) {
+        phase = "Needs attention"; detail = message; errorMessage = message
+        addActivity(Activity(title:"Monitoring needs attention",level:.warning,count:0,detail:"Monitoring stopped. Check the selected folder and macOS permissions, then retry.",source:sourceName,kind:"status"))
+        statusChanged?()
+    }
     private func receive(_ data: Data) {
         stream.append(data)
         guard stream.count <= 128 * 1024 else { stop(); fail("Watcher output exceeded its limit."); return }
@@ -348,19 +371,68 @@ struct Activity: Identifiable {
                 guard let rule = settings.rules.first(where:{$0.id == event.ruleID}) else { continue }
                 let count = event.count ?? 1
                 totalMatches += count
-                addActivity(Activity(title:rule.name,level:rule.level,count:count,detail:"Matched new log text. Credential access is unconfirmed."))
+                addActivity(Activity(date:ISO8601DateFormatter().date(from:event.time) ?? Date(),title:rule.name,level:rule.level,count:count,detail:"Matched new log text. Credential access is unconfirmed.",source:sourceName))
                 if !demo { sendNotification(rule:rule,count:count) }
-            case "notice": addActivity(Activity(title:"Inspection limit",level:.warning,count:event.count ?? 1,detail:event.message ?? "Some log data was skipped."))
+            case "notice": addActivity(Activity(title:"Inspection limit",level:.warning,count:event.count ?? 1,detail:event.message ?? "Some log data was skipped.",source:sourceName,kind:"notice"))
             default: break
             }
             statusChanged?()
         }
     }
+    private func historyCommand(_ action: String, item: Activity? = nil, completion: @escaping (Result<EventHistory,Error>) -> Void) {
+        do {
+            let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+            let payload = try item.map { try encoder.encode($0) } ?? Data()
+            historyPending += 1
+            runAppHelper(["alert-history",action],payload:payload,isolatedDirectory:demo ? rulesDirectory : nil,queue:historyQueue,responseLimit:1024*1024) { [weak self] result in
+                guard let self else { return }
+                self.historyPending -= 1
+                completion(result.flatMap { data in Result {
+                    let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+                    return try decoder.decode(EventHistory.self,from:data)
+                } })
+            }
+        } catch { completion(.failure(error)) }
+    }
+    private func loadHistory() {
+        historyCommand("read") { [weak self] result in
+            guard let self else { return }
+            self.historyLoaded = true
+            switch result {
+            case .success(let document):
+                var ids = Set<UUID>()
+                self.activity = Array((self.activity + document.events).sorted { $0.date > $1.date }.filter { ids.insert($0.id).inserted }.prefix(500))
+                self.totalMatches = self.activity.filter { $0.kind == "match" }.reduce(0) { $0 + $1.count }
+            case .failure(let error): self.historyError = "Saved history could not be loaded. " + error.localizedDescription
+            }
+        }
+    }
     func addActivity(_ item: Activity) {
         activity.insert(item,at:0)
-        if activity.count > 200 { activity.removeLast(activity.count-200) }
+        if activity.count > 500 { activity.removeLast(activity.count-500) }
+        historyCommand("add",item:item) { [weak self] result in
+            switch result {
+            case .success: self?.historyError = nil
+            case .failure(let error): self?.historyError = "Recent events are visible, but could not be saved. " + error.localizedDescription
+            }
+        }
     }
-    func clearActivity() { activity.removeAll(); totalMatches = 0; NSApp.dockTile.badgeLabel = nil; statusChanged?() }
+    func clearActivity() {
+        guard !historyBusy else { return }
+        historyBusy = true
+        let ids = Set(activity.map(\.id))
+        historyCommand("clear") { [weak self] result in
+            guard let self else { return }
+            self.historyBusy = false
+            switch result {
+            case .success:
+                self.activity.removeAll { ids.contains($0.id) }
+                self.totalMatches = self.activity.filter { $0.kind == "match" }.reduce(0) { $0 + $1.count }
+                self.historyError = nil; NSApp.dockTile.badgeLabel = nil; self.statusChanged?()
+            case .failure(let error): self.historyError = "History could not be cleared. " + error.localizedDescription
+            }
+        }
+    }
     private func sendNotification(rule: AlertRule, count: Int, test: Bool = false) {
         guard notificationsAllowed else { if test { errorMessage = "Enable notifications first, or allow mavka-maint in macOS Notification Settings." }; return }
         guard test || (settings.notifications && rule.level.rank >= settings.minimumLevel.rank) else { return }
@@ -396,7 +468,7 @@ struct Activity: Identifiable {
         completionHandler([.banner,.list,.sound])
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
-        DispatchQueue.main.async { self.selection = "Activity"; NSApp.activate(ignoringOtherApps:true); NSApp.windows.first?.makeKeyAndOrderFront(nil) }
+        DispatchQueue.main.async { self.selection = "Events"; NSApp.activate(ignoringOtherApps:true); NSApp.windows.first?.makeKeyAndOrderFront(nil) }
         completionHandler()
     }
     func testRules(_ sample: String, rules: [AlertRule]? = nil, completion: ((Bool) -> Void)? = nil) {

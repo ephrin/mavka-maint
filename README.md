@@ -3,8 +3,8 @@
 ## macOS app: log alerts
 
 `mavka-maint.app` provides a native setup window, Dock icon, menu bar controls,
-local notifications, editable keyword/regex rules, and an in-memory activity
-list. It runs independently of the checkout, CLI installation, and model runtime.
+local notifications, editable keyword/regex rules, and a saved event list that
+opens first. It runs independently of the checkout, CLI installation, and model runtime.
 The native UI uses Apple's built-in frameworks; the bounded log matcher uses
 Go's standard library. No downloads or external packages are needed.
 
@@ -17,7 +17,8 @@ Choose a diagnostic log folder in the app and enable notifications. Starter
 rules are CLI/authorization → Info, denied/error → Warning, and export →
 Critical. Edit, disable, delete, or test rules in **Rules**. These are text
 matches, not verified credential-access events. The app never shows or saves raw
-log text in alerts. See [setup, privacy, limits, and uninstall](docs/MAC_APP.md).
+log text in alerts. The latest 500 event summaries remain visible across restarts.
+See [setup, privacy, limits, and uninstall](docs/MAC_APP.md).
 
 Rules can also be configured in
 `~/Library/Application Support/mavka-maint/rules.json`; the app reloads valid

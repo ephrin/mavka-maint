@@ -68,6 +68,12 @@ func Run(ctx context.Context, args []string) error {
 		}
 		return alertsCLI(args[1:], os.Stdin, os.Stdout)
 	}
+	if args[0] == "alert-history" {
+		if os.Getenv("MAVKA_COMPONENT") == "model" {
+			return errors.New("event history is unavailable to model sessions")
+		}
+		return alertHistoryCLI(args[1:], os.Stdin, os.Stdout)
+	}
 	if args[0] == "alert-stream" || args[0] == "alert-test" {
 		if len(args) != 1 || os.Getenv("MAVKA_COMPONENT") == "model" {
 			return errors.New("alert backend is a user-run command with JSON input; unavailable to model sessions")

@@ -103,38 +103,43 @@ func watchOnePasswordCLI(ctx context.Context, args []string) error {
 	return err
 }
 
-// Open one directory component at a time. Reject symlinks, including in the
-// ancestors, and verify each opened identity before inspecting its children.
+// Validate ancestor identities without opening each directory for reading. A
+// folder-picker grant may permit the selected logs while its parents remain
+// search-only. No contents are read until the opened leaf and ancestors agree.
 func openLogDirectory(scope string) (*os.Root, error) {
 	if !filepath.IsAbs(scope) || filepath.Clean(scope) == "/" {
 		return nil, errors.New("expected a specific absolute log directory")
 	}
-	root, err := os.OpenRoot("/")
+	var paths []string
+	var before []os.FileInfo
+	current := "/"
+	for _, part := range strings.Split(strings.TrimPrefix(filepath.Clean(scope), "/"), "/") {
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if err != nil {
+			return nil, err
+		}
+		if !info.IsDir() {
+			return nil, errors.New("symlinks and non-directory path components are excluded")
+		}
+		paths = append(paths, current)
+		before = append(before, info)
+	}
+	root, err := os.OpenRoot(filepath.Clean(scope))
 	if err != nil {
 		return nil, err
 	}
-	for _, part := range strings.Split(strings.TrimPrefix(filepath.Clean(scope), "/"), "/") {
-		before, err := root.Lstat(part)
-		if err != nil || !before.IsDir() {
-			root.Close()
-			if err != nil {
-				return nil, err
-			}
-			return nil, errors.New("symlinks and non-directory path components are excluded")
-		}
-		next, err := root.OpenRoot(part)
-		if err != nil {
-			root.Close()
-			return nil, err
-		}
-		opened, openErr := next.Stat(".")
-		after, afterErr := root.Lstat(part)
+	opened, err := root.Stat(".")
+	if err != nil || !os.SameFile(before[len(before)-1], opened) {
 		root.Close()
-		if openErr != nil || afterErr != nil || !after.IsDir() || !os.SameFile(before, opened) || !os.SameFile(opened, after) {
-			next.Close()
-			return nil, errors.New("log directory identity changed while opening")
+		return nil, errors.New("log directory identity changed while opening")
+	}
+	for i, path := range paths {
+		after, err := os.Lstat(path)
+		if err != nil || !after.IsDir() || !os.SameFile(before[i], after) {
+			root.Close()
+			return nil, errors.New("log directory ancestor changed while opening")
 		}
-		root = next
 	}
 	return root, nil
 }

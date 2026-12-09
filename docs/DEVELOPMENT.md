@@ -33,10 +33,11 @@ runtime/model files must be preserved during cleanup and uninstall.
 | `cmd/mavka-maint` | Public CLI entry point and cancellation |
 | `internal/app/cli.go` | Command routing; alert commands bypass model startup |
 | `internal/app/alert_config.go` | Rules JSON defaults/validation, revision checks, private atomic saves, `alerts` CLI |
+| `internal/app/alert_history.go` | Fixed metadata archive, bounded validation, newest-first retention and private atomic writes |
 | `internal/app/alert_rules.go` | Bounded matching, file rotation/truncation, per-rule cooldown, fixed JSON output |
 | `internal/app/watch_onepassword.go` | Metadata-only watcher and safe directory traversal |
-| `macos/RulesFile.swift` | Codable protocol and bounded calls to the bundled configuration helper |
-| `macos/AlertStore.swift` | Accepted configuration, reload timer, monitoring lifecycle, notification delivery |
+| `macos/RulesFile.swift` | Codable rules protocol and shared bounded helper process transport |
+| `macos/AlertStore.swift` | Accepted configuration, event archive queue, reload timer, monitoring lifecycle and notifications |
 | `macos/Views.swift` | SwiftUI dashboard, rules, settings, rule editor |
 | `macos/main.swift` | App lifecycle, menu bar, single instance, window/menu setup |
 | `macos/Icon.swift` | Build-time AppKit icon generation |
@@ -79,6 +80,34 @@ rules document. Preserve that boundary.
 `ViewState` aliases `SwiftUI.State` for the command-line SDK used by this project;
 do not replace it with a macro-dependent wrapper without testing the CLI build.
 Native code currently uses Swift 5 language mode and main-actor UI state.
+
+## Event history and folder access
+
+`alert-history read|add|clear` is an internal app protocol with a fixed
+`events.json` destination under the app state directory. It is not an MCP tool
+and model sessions are refused. `add` accepts one metadata record of at most
+4 KiB; the archive accepts at most 500 records / 1 MiB. Records contain UUID,
+RFC3339 date, rule title, level, count, fixed detail/source label and kind
+(`match`, `notice`, `status`). Unknown fields and unsafe files are rejected.
+Normal append refuses corrupted history; an explicit clear can reset it.
+
+`AlertStore` sends history commands on a serial utility queue. Reads merge with
+already-arrived events by UUID. Clear removes only IDs present when requested,
+so a later live event survives. A normal quit stops monitoring and gives queued
+writes up to seven seconds to finish. The archive cannot guarantee the last
+in-flight event survives a crash or forced quit. Demo mode isolates the archive
+in its temporary directory and removes it on normal exit.
+
+`openLogDirectory` validates every ancestor with `Lstat`, opens the selected leaf
+with `os.OpenRoot`, and compares leaf/ancestor identities before any contents are
+read. Ancestors need traversal permission, not directory-listing permission.
+Regression tests exercise a search-only parent plus symlink exclusions. Keep
+these checks when changing scoped access; do not solve folder errors by granting
+broad disk access or weakening the maintenance model sandbox.
+
+The privacy shortcut uses the macOS Files & Folders URL route, falling back to
+the Privacy & Security pane if opening fails. OS-version routing and grants are
+verified in the native UI, not inferred from the return value of `open`.
 
 ## Safe test workflow
 

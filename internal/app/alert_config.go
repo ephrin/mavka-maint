@@ -153,6 +153,10 @@ func alertRulesDirectory() (string, error) {
 }
 
 func readAlertFile(path string, private bool) ([]byte, error) {
+	return readPrivateAlertFile(path, private, alertConfigLimit)
+}
+
+func readPrivateAlertFile(path string, private bool, limit int64) ([]byte, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -182,18 +186,18 @@ func readAlertFile(path string, private bool) ([]byte, error) {
 		return nil, err
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || st.Uid != uint32(os.Getuid()) || st.Nlink != 1 || info.Size() > alertConfigLimit || info.Mode().Perm()&0022 != 0 {
-		return nil, errors.New("rules must be your own regular single-link file, <=128 KiB, not writable by others")
+	if !ok || st.Uid != uint32(os.Getuid()) || st.Nlink != 1 || info.Size() > limit || info.Mode().Perm()&0022 != 0 {
+		return nil, errors.New("state must be your own bounded regular single-link file, not writable by others")
 	}
 	if private && info.Mode().Perm()&0077 != 0 {
-		return nil, errors.New("rules.json must have owner-only permissions; run chmod 600 on it")
+		return nil, errors.New("state file must have owner-only permissions (mode 600)")
 	}
-	data, err := io.ReadAll(io.LimitReader(f, alertConfigLimit+1))
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > alertConfigLimit {
-		return nil, errors.New("rules file exceeds 128 KiB")
+	if int64(len(data)) > limit {
+		return nil, errors.New("state file exceeds its size limit")
 	}
 	return data, nil
 }

@@ -205,3 +205,25 @@ func TestLogWatcherStopsOnCancelAndFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestSelectedLogFolderDoesNotRequireReadingParent(t *testing.T) {
+	parent := filepath.Join(logFixtureDirectory(t), "search-only")
+	if err := os.Mkdir(parent, 0700); err != nil {
+		t.Fatal(err)
+	}
+	scope := filepath.Join(parent, "logs")
+	if err := os.Mkdir(scope, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(scope, "fixture.log"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(parent, 0100); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(parent, 0700)
+	snapshot, err := snapshotLogMetadata(scope)
+	if err != nil || len(snapshot) != 1 {
+		t.Fatalf("selected folder with search-only parent: %v %v", snapshot, err)
+	}
+}

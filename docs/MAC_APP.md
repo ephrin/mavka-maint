@@ -21,6 +21,35 @@ and its child watcher.
    for **mavka-maint**. Focus and system notification settings still apply.
 3. Review **Rules**, then select **Start monitoring**. There is no history replay.
 
+## Events come first
+
+Opening the app, reopening its window, or choosing **Open events** in the menu
+bar shows **Events**. Newest entries appear first with the rule name, severity,
+full date/time, source label and match count. Search and severity filters help
+find missed alerts. Notification filtering does not remove events from this list.
+Monitoring failures also appear here so gaps do not silently look like inactivity.
+
+The last 500 summaries are saved locally, with a 1 MiB archive limit. Saving is
+serialized and atomic; the app waits briefly for queued writes on normal quit.
+An abrupt crash, forced quit or storage error can lose unsaved events. Save/load
+errors are shown in Events rather than silently replacing an unreadable archive.
+**Clear history…** asks for confirmation and clears the saved summaries without
+changing rules or monitoring. No raw log lines or returned 1Password item data
+are stored in this archive. User-defined rule names should not contain secrets.
+
+## Folder permission recovery
+
+If access fails, **Open Privacy Settings** opens macOS **Privacy & Security →
+Files & Folders**. This shortcut is also in the app's Settings. Review the app's
+access yourself, return to mavka-maint, then select **Retry monitoring**.
+**Choose folder again…** lets you renew access to the specific diagnostic log
+folder. The app cannot toggle macOS permissions or grant itself access.
+
+The watcher opens the selected directory directly after checking ancestor
+identities and excluding symlinks. It does not require read access to parent
+directories merely to monitor a selected child. A log-folder grant is preferred
+over broader disk permissions. See Apple's [file-access guidance](https://support.apple.com/en-nz/guide/security/secddd1d86a6/web).
+
 ## Rules and levels
 
 The requested starter rules are case-insensitive:
@@ -40,7 +69,7 @@ Use event labels or names, not passwords, tokens, or other secret values.
 Repeated matches are grouped per rule (30 seconds by default, configurable).
 One rule's cooldown does not suppress a different Critical rule. Critical adds a
 Dock badge; Warning and Critical may play the standard notification sound.
-**Notify from level** filters banners without hiding matches from Activity.
+**Notify from level** filters banners without hiding matches from Events.
 These are application severity levels, not Apple's entitlement-protected
 Critical Alerts; they do not bypass Focus or Do Not Disturb.
 
@@ -68,8 +97,9 @@ Alert rules and notification preferences are stored in
 `~/Library/Application Support/mavka-maint/rules.json`. Other settings and the
 folder bookmark (plus a cache of accepted preferences) are stored in
 `~/Library/Application Support/mavka-maint/settings.json`, with owner-only file
-and directory permissions. The activity list retains at most 200 alerts in
-memory and clears on quit. Raw lines, samples entered in the rule tester, and
+and directory permissions. The event list retains at most 500 summaries in
+private `events.json` beside the settings. It survives closing the window and
+quitting/reopening the app. Raw lines, samples entered in the rule tester, and
 matched secret values are not saved. macOS may retain delivered notifications,
 which contain only the user-defined rule name, level and match count. Rule names
 should therefore also avoid secret values.

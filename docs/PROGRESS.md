@@ -1,4 +1,4 @@
-# Progress — 1 December 2026
+# Progress — updated 9 December 2026
 
 The requested distinctive executable is `mavka-maint`, compiled for Apple Silicon
 and installed on the user's existing PATH. Fresh login-shell resolution was tested.
@@ -104,3 +104,24 @@ configuration, sourced native version labels from the bundle, and made icon
 intermediates self-cleaning. Demo files/processes and obsolete generated icon
 files were removed. Reused runtimes, models, private reports and VM artifacts
 remain local and ignored. The validation record is in [EVALUATION.md](EVALUATION.md).
+
+## 9 December 2026 — Events first and live 1Password monitoring (v0.5)
+
+The app now opens to Events, newest first, with date/time, source, severity,
+counts, search and level filters. A private bounded archive keeps the latest
+500 summaries across restarts; no raw lines or returned vault data are saved.
+History errors are visible and clearing requires confirmation. User/developer
+contracts are in MAC_APP.md and DEVELOPMENT.md.
+
+Fixed selected-folder access by opening only the requested directory for reading
+while checking all ancestor and leaf identities. A regression test covers a
+search-only parent; symlink protections remain. After the folder was selected,
+the installed app monitored 13 regular 1Password log files. A real `op item list`
+authorization attempt generated a CLI authorization event (two matching lines),
+which survived quitting/reopening the app. The item-list request itself timed
+out awaiting 1Password approval; no successful item-name listing is claimed.
+
+Added Open Privacy Settings and Choose folder again actions. The shortcut was
+verified to open macOS Privacy & Security → Files & Folders, with mavka-maint
+listed. No system permission toggle or broader disk access was enabled by the
+agent. The selected-folder grant was sufficient after the watcher fix.

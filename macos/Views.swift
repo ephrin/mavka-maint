@@ -34,10 +34,13 @@ struct MainView: View {
                                 Spacer()
                                 Button { store.errorMessage = nil } label: { Image(systemName:"xmark") }.buttonStyle(.plain).accessibilityLabel("Dismiss message")
                             }.padding(14).background(.orange.opacity(0.10),in:RoundedRectangle(cornerRadius:10))
+                            if store.phase == "Needs attention" {
+                                HStack { Button("Open Privacy Settings",action:store.openPrivacySettings); Button("Choose folder again…",action:store.chooseFolder); Button("Retry monitoring",action:store.start) }.font(.system(size:12))
+                            }
                         }
                         switch store.selection {
                         case "Rules": RulesView(store:store)
-                        case "Activity": ActivityView(store:store)
+                        case "Events": ActivityView(store:store)
                         case "Settings": SettingsView(store:store)
                         default: overview
                         }
@@ -56,9 +59,9 @@ struct MainView: View {
     private var subtitle: String {
         switch store.selection {
         case "Rules": return "Give the log patterns you care about the right level of attention."
-        case "Activity": return "Recent matches from this session. No raw log lines are stored."
+        case "Events": return "Recent events of interest, saved locally so missed alerts stay visible."
         case "Settings": return "Control notifications, startup, and how alerts are grouped."
-        default: return "A quiet, local view of your application’s log activity."
+        default: return "Choose logs and check access before monitoring."
         }
     }
     private var sidebar: some View {
@@ -71,9 +74,9 @@ struct MainView: View {
                 }
             }.padding(.top,34).padding(.horizontal,20)
             VStack(spacing:5) {
-                nav("Overview","square.grid.2x2")
+                nav("Events","waveform.path")
                 nav("Rules","slider.horizontal.3")
-                nav("Activity","waveform.path")
+                nav("Setup","square.grid.2x2")
                 nav("Settings","gearshape")
             }.padding(.horizontal,12)
             Spacer()
@@ -140,10 +143,7 @@ struct MainView: View {
                 Text("A matching log line is a signal, not proof of a credential access. 1Password diagnostics may not record every item or field read. Match event names and labels, never password or token values.")
                     .font(.system(size:11)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
-            if !store.activity.isEmpty {
-                HStack { Text("Latest matches").font(.headline); Spacer(); Button("View all") {store.selection = "Activity"}.buttonStyle(.link) }
-                ForEach(store.activity.prefix(3)) { ActivityRow(item:$0) }
-            }
+
         }
     }
     private func metric(_ label: String,_ value: String,_ symbol: String) -> some View {
@@ -223,15 +223,50 @@ struct RuleEditor: View {
 }
 struct ActivityView: View {
     @ObservedObject var store: AlertStore
+    @ViewState private var level = "all"
+    @ViewState private var search = ""
+    @ViewState private var confirmClear = false
+    private var visible: [Activity] {
+        store.activity.filter { (level == "all" || $0.level.rawValue == level) && (search.isEmpty || ($0.title + " " + $0.source + " " + $0.detail).localizedCaseInsensitiveContains(search)) }
+    }
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
-            HStack {Text("\(store.activity.count) recent alerts").font(.headline);Spacer();Button("Clear activity"){store.clearActivity()}.disabled(store.activity.isEmpty)}
-            if store.activity.isEmpty {
-                VStack(spacing:13) {Image(systemName:"waveform.path").font(.system(size:40,weight:.light)).foregroundStyle(accent);Text("All quiet here").font(.title3.bold());Text("Matching new log lines will appear here while monitoring is on.").foregroundStyle(.secondary).font(.system(size:12))}.frame(maxWidth:.infinity).padding(.vertical,60).card()
+            HStack(spacing:12) {
+                Circle().fill(store.running ? accent : Color.secondary).frame(width:8,height:8)
+                VStack(alignment:.leading,spacing:4) {
+                    Text(store.settings.folder.isEmpty ? "No log folder selected" : store.sourceName).font(.system(size:13,weight:.semibold))
+                    Text(store.detail).font(.system(size:11)).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer()
+                Button("Setup"){store.selection="Setup"}
+                Button(store.running ? "Pause" : "Start monitoring"){store.running ? store.stop() : store.start()}.buttonStyle(.borderedProminent)
+            }.padding(16).card()
+            HStack {
+                Text("\(visible.count) event\(visible.count == 1 ? "" : "s")").font(.headline)
+                Text("Newest first").font(.system(size:11)).foregroundStyle(.secondary)
+                Spacer()
+                Button("Clear history…"){confirmClear=true}.disabled(!store.historyLoaded || store.historyBusy || (store.activity.isEmpty && store.historyError == nil))
             }
-            ForEach(store.activity) {ActivityRow(item:$0)}
-            Text("Keeps the latest 200 alerts in memory. Activity clears when the app quits; raw log text is never saved.").font(.system(size:11)).foregroundStyle(.secondary)
-        }
+            HStack(spacing:12) {
+                TextField("Search events",text:$search).textFieldStyle(.roundedBorder)
+                Picker("Level",selection:$level) { Text("All levels").tag("all");ForEach(AlertLevel.allCases) {Text($0.title).tag($0.rawValue)} }.frame(width:180)
+            }
+            if let error=store.historyError { Text(error).font(.system(size:11)).foregroundStyle(.orange).textSelection(.enabled) }
+            if !store.historyLoaded { ProgressView("Loading saved events…").font(.system(size:12)) }
+            else if visible.isEmpty {
+                VStack(spacing:13) {
+                    Image(systemName:"waveform.path").font(.system(size:40,weight:.light)).foregroundStyle(accent)
+                    Text(store.activity.isEmpty ? "Waiting for events of interest" : "No events match this filter").font(.title3.bold())
+                    Text(store.activity.isEmpty ? "New log lines matching your rules appear here, even when notifications are off or missed." : "Try another level or search.").foregroundStyle(.secondary).font(.system(size:12)).multilineTextAlignment(.center)
+                    if store.settings.folder.isEmpty { Button("Choose log folder…",action:store.chooseFolder) }
+                }.frame(maxWidth:.infinity).padding(.vertical,42).card()
+            }
+            ForEach(visible) {ActivityRow(item:$0)}
+            Text("Keeps the latest 500 events privately on this Mac across restarts. Stores names, levels, times and counts; never raw log lines or vault values.").font(.system(size:11)).foregroundStyle(.secondary)
+        }.confirmationDialog("Clear saved event history?",isPresented:$confirmClear,titleVisibility:.visible) {
+            Button("Clear history",role:.destructive,action:store.clearActivity)
+            Button("Cancel",role:.cancel) {}
+        } message: { Text("This removes the saved events from this Mac. Monitoring and your rules stay active.") }
     }
 }
 struct ActivityRow: View {
@@ -239,9 +274,9 @@ struct ActivityRow: View {
     var body: some View {
         HStack(alignment:.top,spacing:13) {
             Image(systemName:item.level.symbol).foregroundStyle(item.level.color).font(.system(size:18)).frame(width:25).padding(.top,2)
-            VStack(alignment:.leading,spacing:6) {HStack {Text(item.title).font(.system(size:13,weight:.semibold));LevelPill(level:item.level)};Text(item.detail).font(.system(size:11)).foregroundStyle(.secondary)}
+            VStack(alignment:.leading,spacing:6) {HStack {Text(item.title).font(.system(size:13,weight:.semibold));LevelPill(level:item.level)};Text(item.detail).font(.system(size:11)).foregroundStyle(.secondary);Text(item.source).font(.system(size:10)).foregroundStyle(.tertiary)}
             Spacer()
-            VStack(alignment:.trailing,spacing:6) {Text(item.date,style:.time).font(.system(size:11,design:.monospaced)).foregroundStyle(.secondary);Text("\(item.count) match\(item.count==1 ? "" : "es")").font(.system(size:10)).foregroundStyle(.secondary)}
+            VStack(alignment:.trailing,spacing:6) {Text(item.date,format:.dateTime.month(.abbreviated).day().hour().minute().second()).font(.system(size:11,design:.monospaced)).foregroundStyle(.secondary);Text(item.kind == "status" ? "Status" : "\(item.count) match\(item.count==1 ? "" : "es")").font(.system(size:10)).foregroundStyle(.secondary)}
         }.padding(16).card()
     }
 }
@@ -249,6 +284,12 @@ struct SettingsView: View {
     @ObservedObject var store: AlertStore
     var body: some View {
         VStack(alignment:.leading,spacing:20) {
+            VStack(alignment:.leading,spacing:12) {
+                Text("Log folder access").font(.headline)
+                Text(store.settings.folder.isEmpty ? "No folder selected." : store.settings.folder).font(.system(size:11,design:.monospaced)).foregroundStyle(.secondary).textSelection(.enabled)
+                HStack {Button("Open Privacy Settings",action:store.openPrivacySettings);Button("Choose folder again…",action:store.chooseFolder)}
+                Text("Review mavka-maint in macOS Privacy & Security → Files & Folders, then retry monitoring. macOS controls access; this app cannot grant itself permission.").font(.system(size:11)).foregroundStyle(.secondary)
+            }.padding(22).card()
             VStack(alignment:.leading,spacing:18) {
                 Text("Notifications").font(.headline)
                 RulesFilePanel(store:store)
@@ -269,7 +310,7 @@ struct SettingsView: View {
             }.font(.system(size:12)).padding(22).card()
             VStack(alignment:.leading,spacing:10) {
                 Text("Private by design").font(.headline)
-                Text("Matching runs locally without a model or network connection. Only new lines in your chosen folder are inspected. Symlinks, vault files, and known secret filenames are excluded. Settings are saved privately; alert history stays in memory.").font(.system(size:12)).foregroundStyle(.secondary)
+                Text("Matching runs locally without a model or network connection. Only new lines in your chosen folder are inspected. Symlinks, vault files, and known secret filenames are excluded. Settings and the latest 500 event summaries are saved privately on this Mac.").font(.system(size:12)).foregroundStyle(.secondary)
                 Text("Polling can miss files created and removed between checks. Lines over 32 KiB or containing binary data are skipped. Existing history is never replayed.").font(.system(size:11)).foregroundStyle(.secondary)
             }.padding(22).card()
         }

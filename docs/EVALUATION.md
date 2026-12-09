@@ -1,8 +1,8 @@
-# Evaluation — updated 8 December 2026
+# Evaluation — updated 9 December 2026
 
 Status: macOS diagnostic assistant with supervised file repairs and a narrow
 failed-user-service restart recipe, plus a native macOS log-alert app with
-file-based rules (v0.4.1). The
+file-based rules and persistent event summaries (v0.5.0). The
 distinctive PATH executable requirement is complete. The full project release
 criteria are not yet met. See SECURITY.md for the threat model and limitations.
 
@@ -12,6 +12,23 @@ The historical service tests below used the host's actual GUI launchd domain wit
 disposable jobs; temporary state did not provide VM isolation. Future acceptance
 runs use the newly added guest-only guard described in the design. Positive
 validation of those runners in a real guest remains pending.
+
+## v0.5 event history and real log check — 9 December 2026
+
+Go vet/tests, the CLI build, native build and strict signature verification pass.
+New fixtures cover newest-first bounded history, duplicate IDs, restart reads,
+clear persistence, private file modes, corrupted-history preservation, symlink
+refusal, and a selected log directory beneath a search-only parent.
+
+Native inspection verified Events as the launch/reopen destination, live matching
+of an actual 1Password authorization attempt, the persisted event after quit and
+relaunch, and active monitoring of 13 regular log files. The request yielded two
+lines matching the CLI/authorization rule. The `op item list` operation timed out
+waiting for user authorization, so item-name retrieval remains unverified.
+
+Open Privacy Settings reached the Files & Folders pane and the app's row. The
+agent changed no macOS permission toggle or broad disk grant. These checks do
+not establish exact item/field access auditing or replace model acceptance tests.
 
 ## v0.4.1 file-based alert configuration — 8 December 2026
 
