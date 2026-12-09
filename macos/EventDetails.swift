@@ -16,10 +16,16 @@ struct LogEvidence: Codable {
         }
     }
 }
+struct OPTarget: Decodable {
+    var vault: String
+    var item: String
+    var fields: [String]
+}
 struct OPPreview: Decodable, Identifiable {
     var pid: Int
     var summary: String
     var detail: String
+    var target: OPTarget?
     var id: Int { pid }
 }
 struct OPSnapshot: Decodable {
@@ -83,13 +89,27 @@ struct RequestPreviewView: View {
                     VStack(alignment:.leading,spacing:6) {
                         Text(preview.summary).font(.system(size:13,weight:.semibold,design:.monospaced)).textSelection(.enabled)
                         Text("PID \(preview.pid) · Running process observation · Approval status unknown").foregroundStyle(.secondary)
+                        if let target=preview.target {
+                            VStack(alignment:.leading,spacing:7) {
+                                selectorRow("Vault",target.vault)
+                                selectorRow("Item",target.item)
+                                selectorRow("Requested fields / output",target.fields.joined(separator:", "))
+                            }.padding(.vertical,5).textSelection(.enabled)
+                        }
                         Text(preview.detail).foregroundStyle(.secondary)
                     }.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(Color.teal.opacity(0.07),in:RoundedRectangle(cornerRadius:8))
                 }
                 Text("If a 1Password prompt is waiting, this can show the command still running before you approve. The prompt grants account access to the session, not only this command. Later commands can reuse that grant.")
-                Text("Observations are not authenticated or linked to a specific prompt. Targets, secret-bearing arguments and returned values are hidden. Short commands can be missed; previews are not saved.").foregroundStyle(.secondary)
+                Text("Observations are not authenticated or linked to a specific prompt. Vault/item names and requested field labels are visible for supported read commands. Secret values, tokens and unsupported arguments stay hidden. Short commands can be missed; previews are not saved.").foregroundStyle(.secondary)
                 if !store.previewStatus.isEmpty { Text(store.previewStatus).foregroundStyle(.tertiary) }
             }
         }.font(.system(size:11)).padding(18).card()
+    }
+    private func selectorRow(_ label: String,_ value: String) -> some View {
+        HStack(alignment:.top,spacing:12) {
+            Text(label).foregroundStyle(.secondary).frame(width:145,alignment:.leading)
+            Text(verbatim:value).font(.system(size:12,weight:.medium,design:.monospaced)).fixedSize(horizontal:false,vertical:true)
+            Spacer(minLength:0)
+        }
     }
 }

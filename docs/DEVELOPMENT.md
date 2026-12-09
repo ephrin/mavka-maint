@@ -35,7 +35,9 @@ runtime/model files must be preserved during cleanup and uninstall.
 | `internal/app/alert_config.go` | Rules JSON defaults/validation, revision checks, private atomic saves, `alerts` CLI |
 | `internal/app/alert_history.go` | Fixed metadata archive, bounded validation, newest-first retention and private atomic writes |
 | `internal/app/alert_evidence.go` | Allowlisted log markers, timestamp/PID extraction and archive validation; never raw line export |
-| `internal/app/op_preview.go` | Fixed bounded own-user process inspection, safe command summaries; no command execution |
+| `internal/app/op_preview.go` | Bounded own-user process discovery and identity checks; no `op` execution |
+| `internal/app/op_argv*.go` | macOS argument boundaries via fixed sysctl; bounded decoding and synthetic process tests |
+| `internal/app/op_selectors.go` | Strict read-command grammar; emits only requested metadata, never values |
 | `macos/EventDetails.swift` | Event evidence, delivery explanations and transient CLI preview |
 | `internal/app/alert_rules.go` | Bounded matching, file rotation/truncation, per-rule cooldown, fixed JSON output |
 | `internal/app/watch_onepassword.go` | Metadata-only watcher and safe directory traversal |
@@ -121,20 +123,48 @@ verified in the native UI, not inferred from the return value of `open`.
 ## CLI preview boundary
 
 `op-preview` is a user-run, macOS-only helper, absent from MCP and refused when
-`MAVKA_COMPONENT=model`. It executes only `/usr/bin/pgrep -x -u UID op` and fixed
-`/bin/ps` inspections for at most eight PIDs. Total deadline: two seconds; bounded
-stdout (4 KiB discovery, 2 KiB identity, 8 KiB args per process), discarded stderr,
-no shell, minimal environment. Own UID/executable/start-time checks bracket each
-argument read to reject disappearing/reused PIDs. A process can still spoof its
-name/arguments, so the UI never treats this as authenticated 1Password evidence.
+`MAVKA_COMPONENT=model`. Discovery uses `/usr/bin/pgrep -x -u UID op`, followed by
+fixed `/bin/ps` UID/executable/start-time checks for at most eight PIDs. Shell
+commands are never constructed. Discovery/identity stdout is bounded to 4/2 KiB;
+stderr is discarded. The scan uses a two-second context; the GUI also enforces
+its five-second helper termination and one-second kill fallback.
 
-`ps` arguments have ambiguous word boundaries. Only fixed recognized actions and
-output-format flags are emitted; arbitrary targets, selectors, nested commands
-and assignments are hidden. Raw arguments exist briefly in the helper’s memory,
-never in UI output or saved history. No env or `op` result is inspected. The app
-polls only while monitoring with `processPreview` enabled; demo mode disables it.
-Callbacks use the monitoring generation; pause/quit clears the preview. This is
-not a global command recorder or a new model diagnostic/repair capability.
+`readOPArgv` uses only `CTL_KERN/KERN_PROCARGS2/PID` (read, no new value). A size
+query and 64 KiB cap precede decoding; a full/truncated response is rejected.
+The decoder skips the executable-path padding and consumes exactly `argc`
+NUL-terminated arguments, at most 256 arguments and 8 KiB per argument. Empty
+arguments and embedded spaces stay distinct. The kernel block may contain
+trailing environment bytes on macOS; these are not decoded or used and the raw
+buffer is cleared before return. Secret-bearing arguments can still exist briefly
+in helper memory. No claim of secure erasure of all Go allocations is made.
+
+`op_selectors.go` parses exact argv. Its command/flag allowlist covers `item get`,
+`item list`/`ls`, `read` and `document get`, including global value-taking flags
+whose values are always discarded. Unknown/malformed options, conflicting output
+modes, duplicate vault selectors, extra operands, controls/bidi formatting and
+assignment-shaped metadata fail closed. Supported `--fields` input uses CSV
+parsing, at most 16 fields. Reference query values and item sharing links are
+never emitted. Unsupported mutation/nested commands remain generic summaries.
+Each target has a 1 KiB text cap; the entire response is bounded to 64 KiB in the
+app. Do not parse flattened `ps args` or add an unsafe fallback when sysctl fails.
+
+UID/executable/start-time checks bracket argument reads; these reduce races but
+are not proof of authenticity. Process names/arguments can be spoofed, PIDs reused,
+and the data may change after observation. Names/IDs are not resolved through
+1Password. The parser describes requested output selectors, not the scope of an
+underlying SDK/item fetch or session grant. No command result, stdin or template
+is read, and no selector metadata enters events/notifications. Polling runs only
+while monitoring with `processPreview` enabled; demo mode disables it. Generation
+checks discard stale callbacks, and pause/quit clears the preview.
+
+Fixture coverage includes exact argument boundaries, empty/spaced/Unicode names,
+selector grammar, omitted/piped targets, escaped references, credential-bearing
+options, assignments, unknown flags, malformed/truncated blocks, environment
+exclusion and output bounds. A bounded synthetic child verifies the real macOS
+sysctl format without invoking 1Password. Format references: [Apple’s sysctl
+implementation](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_sysctl.c),
+[CLI item syntax](https://www.1password.dev/cli/reference/management-commands/item),
+and [secret references](https://www.1password.dev/cli/secret-reference-syntax).
 
 Notification sends fetch current OS permission each time. Every normal match
 records a status; a one-second Notification Center lookup is only a receipt,

@@ -1,7 +1,7 @@
 {
   "observed_date": "2026-12-01",
   "command": "mavka-maint",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "platform_tested": "macOS 27.2.1 arm64, Apple M4 Pro, 24 GiB unified memory",
   "go": "go1.27.4 darwin/arm64 (standard library only; minimum Go 1.24)",
   "llama_cpp": {

@@ -144,3 +144,18 @@ by the agent; the bounded diagnostic request was cancelled. The corresponding
 notification was found in Notification Center. macOS allowed the app’s banners,
 but global display-sharing notifications were off; no privacy toggle was changed.
 Actual banner visibility and exact item/field reads are not established.
+
+
+## 9 December 2026 — Vault, item and field preview (v0.6.1)
+
+Replaced flattened process-command parsing with bounded macOS argv decoding.
+Added strict supported-read-command parsing and live Vault/Item/Requested fields
+rows, with explicit unknown/default/stdin and whole-item labels. Tokens, assignment
+values, links, query values and unsupported arguments stay hidden; no target
+metadata is archived or put in notifications. Updated user, configuration,
+developer and security documentation with the exact scope and limitations.
+
+Validated unit/negative cases, the actual kernel argument layout, required build
+checks, and the installed app while a fictional item request was awaiting approval.
+Cancelled the test, verified preview removal and archive exclusion, and left normal
+log monitoring active. No secret fields were fetched for this verification.

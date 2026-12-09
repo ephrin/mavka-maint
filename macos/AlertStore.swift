@@ -495,7 +495,7 @@ struct EventHistory: Decodable {
         guard !rulesClosing, running, settings.processPreview == true, !demo else { previews=[]; return }
         guard !previewBusy else { return }; previewBusy=true
         let token=generation
-        runAppHelper(["op-preview"],responseLimit:16384) { [weak self] result in
+        runAppHelper(["op-preview"],responseLimit:64*1024) { [weak self] result in
             guard let self else { return }; self.previewBusy=false
             guard self.generation == token, self.settings.processPreview == true else { return }
             switch result {

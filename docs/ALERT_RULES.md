@@ -87,7 +87,7 @@ A minimal valid configuration is:
 | --- | --- |
 | `version` | Required; currently `1` |
 | `rules` | Required array, maximum 50; `[]` disables all matching |
-| `processPreview` | Inspect your running `op` processes while monitoring; default `false`; redacted live summaries, not saved |
+| `processPreview` | Inspect your running `op` processes while monitoring; default `false`; live vault/item/field selectors for supported reads, secret-bearing values hidden; not saved |
 | `includeBrowserHelper` | Also inspect `.log` files directly inside the selected folder’s `BrowserHelper` child; default `false` |
 | `cooldownSeconds` | Integer from 5 to 3600; default `30`, separately applied per rule |
 | `notifications.enabled` | Whether matches request banners; default `true` |

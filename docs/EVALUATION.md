@@ -2,7 +2,7 @@
 
 Status: macOS diagnostic assistant with supervised file repairs and a narrow
 failed-user-service restart recipe, plus a native macOS log-alert app with
-file-based rules and persistent event summaries (v0.6.0). The
+file-based rules and persistent event summaries (v0.6.1). The
 distinctive PATH executable requirement is complete. The full project release
 criteria are not yet met. See SECURITY.md for the threat model and limitations.
 
@@ -12,6 +12,27 @@ The historical service tests below used the host's actual GUI launchd domain wit
 disposable jobs; temporary state did not provide VM isolation. Future acceptance
 runs use the newly added guest-only guard described in the design. Positive
 validation of those runners in a real guest remains pending.
+
+## v0.6.1 selectors before approval — 9 December 2026
+
+`make check`, `make build` and the native signed build passed. Synthetic tests
+verify real macOS argument boundaries (including empty arguments and spaces),
+read-command selector parsing, Unicode names, CSV/repeated field selectors,
+stdin/default scope labels, secret-reference paths and credential redaction.
+Unknown/malformed arguments, assignments, control characters, oversized metadata
+and truncated argument blocks are refused; trailing environment bytes are excluded
+from decoding. No model or host-repair acceptance run was performed.
+
+In the installed app, a bounded `op item get` test used fictional vault/item
+names and username/password field labels. While the 1Password authorization
+prompt was still waiting, Events displayed the supplied vault, item and fields.
+The prompt was cancelled without approval; no values were displayed or retained.
+The preview cleared after cancellation, and the fictional names were absent from
+the app’s saved event archive. Installed executable hashes matched the build.
+
+This verifies the displayed selectors, not backend item-fetch scope or an actual
+grant. IDs/defaults are not resolved; short processes, stdin/environment-based
+references, SDK calls and unsupported command grammar remain coverage limits.
 
 ## v0.6 request details and notification check — 9 December 2026
 

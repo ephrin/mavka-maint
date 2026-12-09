@@ -293,7 +293,7 @@ struct SettingsView: View {
                 Toggle("Include the BrowserHelper subfolder",isOn:Binding(get:{store.settings.includeBrowserHelper ?? false},set:{store.settings.includeBrowserHelper=$0;store.changedSettings()})).disabled(!store.rulesReady || store.rulesBusy)
                 Text("1Password records explicit CLI request markers there. This reads only .log files in that one child folder, using the selected folder’s access.").font(.system(size:11)).foregroundStyle(.secondary)
                 Toggle("Preview my running op commands",isOn:Binding(get:{store.settings.processPreview ?? false},set:{store.settings.processPreview=$0;store.changedSettings()})).disabled(!store.rulesReady || store.rulesBusy)
-                Text("While monitoring: local process inspection once a second, with secret-bearing arguments hidden. No preview history or command output is saved.").font(.system(size:11)).foregroundStyle(.secondary)
+                Text("While monitoring: shows vault/item names and field selectors for supported read commands. Secret values and tokens stay hidden. Previews stay live only; no command output is read or saved.").font(.system(size:11)).foregroundStyle(.secondary)
                 Text(store.settings.folder.isEmpty ? "No folder selected." : store.settings.folder).font(.system(size:11,design:.monospaced)).foregroundStyle(.secondary).textSelection(.enabled)
                 HStack {Button("Open Privacy Settings",action:store.openPrivacySettings);Button("Choose folder again…",action:store.chooseFolder)}
                 Text("Review mavka-maint in macOS Privacy & Security → Files & Folders, then retry monitoring. macOS controls access; this app cannot grant itself permission.").font(.system(size:11)).foregroundStyle(.secondary)

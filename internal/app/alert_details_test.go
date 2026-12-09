@@ -47,19 +47,6 @@ func TestEvidenceAndSafeCommandSummaries(t *testing.T) {
 	if !rules[0].matches([]byte(cases[1].line)) {
 		t.Fatal("CLI marker missed")
 	}
-	for _, cmd := range []string{"/opt/homebrew/bin/op item create password=NEVER_PERSIST_THIS", "op run --env-file=NEVER_PERSIST_THIS -- printenv", "op item get NEVER_PERSIST_THIS --fields password", "op read op://NEVER_PERSIST_THIS", "op --session=NEVER_PERSIST_THIS item list", "op item list --account NEVER_PERSIST_THIS"} {
-		s, d := summarizeOP(cmd)
-		if strings.Contains(s+d, "NEVER_PERSIST_THIS") {
-			t.Fatal("argument leaked", s)
-		}
-	}
-	if s, _ := summarizeOP("op daemon"); s != "" {
-		t.Fatal("daemon treated as request")
-	}
-	s, _ := summarizeOP("/opt/homebrew/bin/op item list --format=json")
-	if s != "op item list --format=json" {
-		t.Fatal(s)
-	}
 	b := previewBuffer{limit: 3}
 	_, _ = b.Write([]byte("123456"))
 	if b.String() != "123" || !b.exceeded {

@@ -20,7 +20,8 @@ matches, not verified credential-access events. The app never shows or saves raw
 log text in alerts. The latest 500 event summaries remain visible across restarts.
 Expand an event for source evidence and notification delivery status. Optional
 helper-log monitoring and a live, redacted `op` process preview can show a running
-command before you approve a 1Password prompt. The grant still covers an account
+command, vault/item selectors and requested field labels before you approve a
+1Password prompt. Secret values remain hidden. The grant still covers an account
 session; a preview does not limit or prove its access. For completed commands,
 use 1Password → Developer → CLI → Activity.
 See [setup, request details, privacy, limits, and uninstall](docs/MAC_APP.md).

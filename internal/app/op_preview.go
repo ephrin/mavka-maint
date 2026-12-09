@@ -16,9 +16,10 @@ import (
 )
 
 type opPreview struct {
-	PID     int    `json:"pid"`
-	Summary string `json:"summary"`
-	Detail  string `json:"detail"`
+	PID     int       `json:"pid"`
+	Summary string    `json:"summary"`
+	Detail  string    `json:"detail"`
+	Target  *opTarget `json:"target,omitempty"`
 }
 type opSnapshot struct {
 	Processes []opPreview `json:"processes"`
@@ -26,7 +27,7 @@ type opSnapshot struct {
 }
 
 // A bounded writer prevents an unexpectedly long process listing from being
-// retained. Discard stderr; it can contain arguments. No environment is read.
+// retained. Discard stderr; never forward process-inspection error text.
 type previewBuffer struct {
 	bytes.Buffer
 	limit    int
@@ -56,60 +57,6 @@ func previewCommand(ctx context.Context, limit int, command string, args ...stri
 	return b.String(), err
 }
 
-// Process arguments are not a trustworthy argv encoding on ps. Emit only a
-// recognized action and a few fixed formatting flags; never copy free arguments,
-// references, field values, tokens, or an op run child command into output.
-func summarizeOP(args string) (string, string) {
-	fields := strings.Fields(args)
-	if len(fields) == 0 || filepath.Base(fields[0]) != "op" {
-		return "op (arguments hidden)", "Command unavailable; no authorization outcome is known."
-	}
-	fields = fields[1:]
-	if len(fields) == 1 && fields[0] == "daemon" {
-		return "", ""
-	}
-	summary := "op (arguments hidden)"
-	detail := "Arguments may contain secrets and are hidden. No authorization outcome is known."
-	if len(fields) >= 2 {
-		action := fields[0] + " " + fields[1]
-		switch action {
-		case "item list", "vault list", "account list":
-			summary = "op " + action
-			detail = "Lists metadata. Returned items are not observed."
-		case "item get":
-			summary = "op item get"
-			detail = "Requests an item; target and field selectors are hidden. Returned values are not observed."
-		case "item create", "item edit", "item delete", "item archive", "document get", "document create", "document edit":
-			summary = "op " + action
-		}
-		if summary != "op (arguments hidden)" {
-			rest := fields[2:]
-			hidden := false
-			formatSeen := false
-			for _, f := range rest {
-				if !formatSeen && (f == "--format=json" || f == "--format=csv" || f == "--format=table") {
-					formatSeen = true
-					summary += " " + f
-				} else {
-					hidden = true
-				}
-			}
-			if hidden {
-				summary += " [arguments hidden]"
-			}
-		}
-	}
-	if summary == "op (arguments hidden)" && len(fields) > 0 {
-		switch fields[0] {
-		case "read":
-			summary = "op read [reference hidden]"
-			detail = "Requests a secret reference. Its value is never observed."
-		case "run", "inject", "signin", "signout", "export":
-			summary = "op " + fields[0] + " [arguments hidden]"
-		}
-	}
-	return summary, detail
-}
 func collectOPPreview(ctx context.Context) (opSnapshot, error) {
 	result := opSnapshot{Processes: []opPreview{}}
 	if runtime.GOOS != "darwin" {
@@ -144,20 +91,22 @@ func collectOPPreview(ctx context.Context) (opSnapshot, error) {
 		if e != nil || len(f) < 7 || f[0] != uid || filepath.Base(f[len(f)-1]) != "op" {
 			continue
 		}
-		args, e := previewCommand(ctx, 8192, "/bin/ps", "-ww", "-p", id, "-o", "args=")
+		args, e := readOPArgv(pid)
 		if e != nil {
 			result.Limited = true
+			result.Processes = append(result.Processes, opPreview{PID: pid, Summary: "op (selectors unavailable)", Detail: "macOS could not provide a complete argument list. No command text is guessed."})
 			continue
 		}
 		after, e := previewCommand(ctx, 2048, "/bin/ps", "-ww", "-p", id, "-o", "uid=,lstart=,comm=")
 		if e != nil || identity != after {
 			continue
 		}
-		summary, detail := summarizeOP(args)
-		if summary == "" {
+		preview := summarizeOP(args)
+		if preview.Summary == "" {
 			continue
 		}
-		result.Processes = append(result.Processes, opPreview{PID: pid, Summary: summary, Detail: detail})
+		preview.PID = pid
+		result.Processes = append(result.Processes, preview)
 	}
 	if ctx.Err() != nil {
 		result.Limited = true

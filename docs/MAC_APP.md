@@ -51,13 +51,38 @@ process observation, not a verified association with that prompt or its app.
 the displayed command does not restrict what that grant permits. See the
 [1Password authorization model](https://www.1password.dev/cli/app-integration-security).
 
-The preview shows recognized actions and fixed output-format flags. Item targets,
-secret references, field selectors, other arguments and `op run` child commands
-are hidden because command arguments can themselves contain secrets. It never
-reads returned values or environment variables. It polls your own processes once
-per second, omits the cache daemon, and keeps no preview history. Quick commands,
-SDK requests, and background service-account activity are not fully covered.
-Exiting does not prove success, and merely running does not prove approval is pending.
+The live preview shows **Vault**, **Item**, and **Requested fields / output** for
+supported read commands:
+
+| Command | Visible request details |
+| --- | --- |
+| `op item get` | Item name/ID, explicit `--vault`, `--fields` labels/types, `--otp`, or a whole-item request when no field selector is supplied |
+| `op item list` (also `ls`) | Explicit vault filter and that the request lists item metadata |
+| `op read` | Vault, item, optional section and field from an `op://` reference; reference query values stay hidden |
+| `op document get` | Document name/ID, explicit vault, and document-content request |
+
+For example, a running `op item get "Deploy Login" --vault "Team Vault"
+--fields label=username,label=password` shows those names and field labels;
+it never displays the username/password values. Names with spaces and Unicode
+are preserved. IDs stay IDs: the monitor does not query 1Password to resolve them.
+Field selectors describe requested output, not a guarantee of which fields the
+CLI retrieves internally or a restriction on the account/session grant.
+
+Absent vault selection is labelled **Not specified in arguments**. Piped items
+are labelled **From stdin (not inspected)**; a default account or environment-based
+selection is not guessed. No command output, templates, input files or stdin are
+read. Session tokens, sharing links, assignment values, output paths, nested
+`op run` commands and unsupported options stay hidden. Unknown, malformed or
+oversized argument lists hide their selectors rather than guessing. Mutation
+commands continue to show only a generic action when recognized.
+
+This preview displays names/IDs supplied as selectors, which can themselves be
+sensitive metadata. Keep secrets out of item names and field labels. Preview
+metadata is live only: it is not added to event history or notifications. It polls
+your own processes once per second and omits the cache daemon. Quick commands,
+SDK requests, environment-injected references and service-account activity are
+not fully covered. Exiting does not prove success, and running does not prove
+approval is pending. The existing `processPreview` setting controls this view.
 
 For completed CLI commands, open **1Password → Developer → View CLI → Activity**.
 That is 1Password’s own encrypted local activity history; its UI shows commands,

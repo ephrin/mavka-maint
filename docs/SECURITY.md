@@ -109,7 +109,7 @@ select the installed executable for the same native lifecycle checks. No existin
 user service is selected or changed by this evaluation.
 
 
-## Native log alerts and CLI preview (v0.6)
+## Native log alerts and CLI preview (v0.6.1)
 
 The native app is separate from model/repair execution. Its helpers are not MCP
 tools. The selected log folder (optionally its direct BrowserHelper child) is
@@ -117,11 +117,21 @@ read with bounded scans and link/owner checks. Only allowlisted source metadata
 and rule summaries reach the UI/archive. Log contents can be forged; extracted
 markers do not prove a credential read or successful authorization.
 
-Opt-in process preview reads bounded argument listings for the current user’s
-`op` processes. Raw arguments can contain secrets and exist briefly in helper
-memory; output uses only recognized command actions and fixed format flags.
-Targets, selectors and other arguments are hidden, previews are not saved, and
-neither environment nor command results are read. Process names can be spoofed,
-PIDs reused, and polling can miss short commands. Previewing a command does not
-bind it to a prompt or restrict the account/session grant made in 1Password.
-No OS permission or authentication policy is changed by the monitor.
+Opt-in process preview reads bounded argument blocks for the current user’s
+`op` processes. Supported read commands emit vault/item names or IDs and requested
+field labels. This is metadata as supplied, not a verification of the actual data
+retrieved. Names/labels can themselves be sensitive, so preview metadata stays
+live only and is excluded from event history and notifications.
+
+Exact argv boundaries prevent tokens being split into false selectors. Session
+tokens, assignments, sharing links, reference query values and unsupported grammar
+stay hidden. Raw arguments can contain secrets and exist briefly in helper memory.
+The bounded macOS sysctl block can also include environment bytes; parsing stops
+at argc without decoding them, and the temporary block is cleared. No output,
+stdin, template or input file is read. No safe-erase guarantee is made for every
+allocation. Controls and ambiguous/oversized selectors are rejected.
+
+Process names/arguments can be spoofed, PIDs reused, and polling can miss short
+commands. Previewing does not bind a process to a prompt, restrict a session grant,
+or establish which fields an underlying item fetch accesses. No OS permission,
+authentication policy, model tool or repair capability is changed by the monitor.
